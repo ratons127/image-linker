@@ -18,7 +18,7 @@ import { router, useLocalSearchParams } from "expo-router";
 import { Feather } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
-import { getApiUrl, apiRequest } from "@/lib/query-client";
+import { getApiUrl, getShareBaseUrl, apiRequest } from "@/lib/query-client";
 import Colors from "@/constants/colors";
 import * as Haptics from "expo-haptics";
 import * as Clipboard from "expo-clipboard";
@@ -88,8 +88,9 @@ export default function ImageDetailScreen() {
   }
 
   const baseUrl = getApiUrl();
+  const shareBase = getShareBaseUrl();
   const imageUrl = image ? `${baseUrl}uploads/${image.filename}` : "";
-  const shareLink = image ? `${baseUrl}share/${image.shareCode}` : "";
+  const shareLink = image ? `${shareBase}share/${image.shareCode}` : "";
 
   const settingsMutation = useMutation({
     mutationFn: async (settings: Record<string, unknown>) => {

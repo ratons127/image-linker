@@ -17,6 +17,17 @@ export function getApiUrl(): string {
   return url.href;
 }
 
+export function getShareBaseUrl(): string {
+  let host = process.env.EXPO_PUBLIC_DOMAIN;
+
+  if (!host) {
+    throw new Error("EXPO_PUBLIC_DOMAIN is not set");
+  }
+
+  const hostname = host.split(":")[0];
+  return `https://${hostname}/`;
+}
+
 async function throwIfResNotOk(res: Response) {
   if (!res.ok) {
     const text = (await res.text()) || res.statusText;

@@ -14,7 +14,7 @@ import * as ImagePicker from "expo-image-picker";
 import { Feather } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useQueryClient } from "@tanstack/react-query";
-import { getApiUrl, apiRequest } from "@/lib/query-client";
+import { getApiUrl, getShareBaseUrl, apiRequest } from "@/lib/query-client";
 import { fetch } from "expo/fetch";
 import { File } from "expo-file-system";
 import Colors from "@/constants/colors";
@@ -153,7 +153,8 @@ export default function UploadScreen() {
         }
       }
 
-      const link = `${baseUrl}share/${data.shareCode}`;
+      const shareBase = getShareBaseUrl();
+      const link = `${shareBase}share/${data.shareCode}`;
       setShareLink(link);
       setImageData(data);
       queryClient.invalidateQueries({ queryKey: ["/api/images"] });
