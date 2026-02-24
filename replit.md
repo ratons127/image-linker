@@ -15,7 +15,7 @@ Preferred communication style: Simple, everyday language.
 - **Framework**: Expo SDK 54 with expo-router for file-based routing
 - **Navigation Structure**: Uses expo-router with three route groups:
   - `(auth)` — Login, register, and forgot-password screens
-  - `(tabs)` — Main app with three tabs: Gallery, Upload, Profile
+  - `(tabs)` — Main app with four tabs: Gallery, Upload, Profile, Admin (Admin tab only visible to admin users)
   - `image/[id]` — Individual image detail screen
 - **Auth Guard**: The root `_layout.tsx` wraps the app in an `AuthGuard` component that redirects unauthenticated users to login and authenticated users away from auth screens
 - **State Management**: React Query (`@tanstack/react-query`) for server state, React Context for auth state (`AuthContext`)
@@ -26,7 +26,7 @@ Preferred communication style: Simple, everyday language.
 ### Backend (Express.js)
 
 - **Server**: Express 5 running on port 5000 (configured in `server/index.ts`)
-- **API Prefix**: All API routes are under `/api/` (auth routes at `/api/auth/*`, image routes at `/api/images/*`)
+- **API Prefix**: All API routes are under `/api/` (auth routes at `/api/auth/*`, image routes at `/api/images/*`, admin routes at `/api/admin/*`)
 - **Authentication**: Session-based auth using `express-session`. Passwords are hashed with Node.js `crypto.scryptSync` with random salts
 - **File Uploads**: Handled by `multer` with disk storage in an `uploads/` directory. Files are limited to 10MB and must be images
 - **Image Sharing**: Each uploaded image gets a unique share code (base64url-encoded random bytes) for public sharing
@@ -38,7 +38,7 @@ Preferred communication style: Simple, everyday language.
 - **Database**: PostgreSQL (required via `DATABASE_URL` environment variable)
 - **ORM**: Drizzle ORM with `drizzle-zod` for schema validation
 - **Schema** (defined in `shared/schema.ts`):
-  - `users` table: id (UUID, auto-generated), username (unique), email (unique), password (hashed), createdAt
+  - `users` table: id (UUID, auto-generated), username (unique), email (unique), password (hashed), isAdmin (boolean), isBlocked (boolean), createdAt
   - `images` table: id (UUID, auto-generated), userId (FK to users), filename, originalName, shareCode (unique), mimeType, size, createdAt
 - **Migrations**: Managed via `drizzle-kit push` (see `drizzle.config.ts`)
 - **Connection**: Uses `pg.Pool` in `server/db.ts`
