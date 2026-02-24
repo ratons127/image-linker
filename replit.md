@@ -1,8 +1,8 @@
-# PixelDrop
+# Otiqo Share
 
 ## Overview
 
-PixelDrop is an enterprise-grade file sharing application built with Expo (React Native) on the frontend and Express.js on the backend. Users can register, log in, upload images/videos/files, view them in a gallery with search/filter/sort, generate shareable links with advanced privacy controls (public/unlisted/private), set expiration dates and view limits, password-protect links, control downloads, and track access via audit logs. Admin users can manage all users, monitor system activity, moderate content, and adjust user quotas. The app includes subscription infrastructure (Stripe-ready, currently free tier only) with storage and upload limits per user, native share sheet integration, and rate limiting for security.
+Otiqo Share is an enterprise-grade file sharing application by Otiqo, built with Expo (React Native) on the frontend and Express.js on the backend. Users can register, log in, upload images/videos/files, view them in a gallery with search/filter/sort, generate shareable links with advanced privacy controls (public/unlisted/private), set expiration dates and view limits, password-protect links, control downloads, and track access via audit logs. Admin users can manage all users, monitor system activity, moderate content, and adjust user quotas. The app includes subscription infrastructure (Stripe-ready, currently free tier only) with storage and upload limits per user, native share sheet integration, and rate limiting for security. Custom domain: share.qtiqo.com. Demo credentials: username "demo", password "demo123" (admin, email demo@qtiqo.com).
 
 ## User Preferences
 
