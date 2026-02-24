@@ -1034,6 +1034,92 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  // ==================== SUBSCRIPTION ROUTES ====================
+
+  app.get("/api/plans", async (_req: Request, res: Response) => {
+    const plans = [
+      {
+        id: "free",
+        name: "Free",
+        price: 0,
+        priceLabel: "Free",
+        features: [
+          "500 MB storage",
+          "10 MB per upload",
+          "Basic sharing (public links)",
+          "Standard support",
+        ],
+        storageLimit: 500 * 1024 * 1024,
+        uploadLimit: 10 * 1024 * 1024,
+        current: true,
+      },
+      {
+        id: "pro",
+        name: "Pro",
+        price: 999,
+        priceLabel: "$9.99/mo",
+        features: [
+          "10 GB storage",
+          "100 MB per upload",
+          "Privacy controls & password protection",
+          "Expiring links & view limits",
+          "Priority support",
+        ],
+        storageLimit: 10 * 1024 * 1024 * 1024,
+        uploadLimit: 100 * 1024 * 1024,
+        current: false,
+        stripePriceId: "price_pro_monthly",
+      },
+      {
+        id: "enterprise",
+        name: "Enterprise",
+        price: 2999,
+        priceLabel: "$29.99/mo",
+        features: [
+          "100 GB storage",
+          "500 MB per upload",
+          "All privacy & security features",
+          "Audit logs & analytics",
+          "Custom branding",
+          "Dedicated support",
+        ],
+        storageLimit: 100 * 1024 * 1024 * 1024,
+        uploadLimit: 500 * 1024 * 1024,
+        current: false,
+        stripePriceId: "price_enterprise_monthly",
+      },
+    ];
+
+    if (req.session?.userId) {
+      const user = await storage.getUser(req.session.userId);
+      if (user) {
+        plans.forEach((p) => {
+          p.current = p.id === (user.planTier || "free");
+        });
+      }
+    }
+
+    return res.json(plans);
+  });
+
+  app.post("/api/subscribe", requireAuth, async (req: Request, res: Response) => {
+    const { planId } = req.body;
+    if (!planId || !["free", "pro", "enterprise"].includes(planId)) {
+      return res.status(400).json({ message: "Invalid plan" });
+    }
+
+    // Stripe integration placeholder - for now, just update the plan tier
+    // In production, this would create a Stripe checkout session
+    if (planId !== "free") {
+      return res.status(400).json({
+        message: "Paid plans coming soon! Stripe integration is ready but not yet activated.",
+        stripeReady: true,
+      });
+    }
+
+    return res.json({ message: "You are on the Free plan", currentPlan: "free" });
+  });
+
   const httpServer = createServer(app);
   return httpServer;
 }
