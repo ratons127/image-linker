@@ -4,9 +4,12 @@ import {
   type Image,
   type InsertImage,
   type AuditLog,
+  type PasswordResetToken,
   users,
   images,
   auditLogs,
+  passwordResetTokens,
+  appSettings,
 } from "@shared/schema";
 import { db } from "./db";
 import { eq, desc, sql, ilike, and, or, asc } from "drizzle-orm";
@@ -32,6 +35,13 @@ export interface IStorage {
   getAuditLogsByUser(userId: string): Promise<AuditLog[]>;
   getAllAuditLogs(limit?: number): Promise<AuditLog[]>;
   getAllImages(): Promise<Image[]>;
+  createPasswordResetToken(userId: string, token: string, expiresAt: Date): Promise<PasswordResetToken>;
+  getPasswordResetToken(token: string): Promise<PasswordResetToken | undefined>;
+  markTokenUsed(id: string): Promise<void>;
+  updateUserPassword(id: string, hashedPassword: string): Promise<void>;
+  getAppSetting(key: string): Promise<string | undefined>;
+  setAppSetting(key: string, value: string): Promise<void>;
+  getAllAppSettings(): Promise<Record<string, string>>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -189,6 +199,47 @@ export class DatabaseStorage implements IStorage {
 
   async getAllImages(): Promise<Image[]> {
     return db.select().from(images).orderBy(desc(images.createdAt));
+  }
+
+  async createPasswordResetToken(userId: string, token: string, expiresAt: Date): Promise<PasswordResetToken> {
+    const [resetToken] = await db.insert(passwordResetTokens).values({ userId, token, expiresAt }).returning();
+    return resetToken;
+  }
+
+  async getPasswordResetToken(token: string): Promise<PasswordResetToken | undefined> {
+    const [resetToken] = await db.select().from(passwordResetTokens).where(eq(passwordResetTokens.token, token));
+    return resetToken;
+  }
+
+  async markTokenUsed(id: string): Promise<void> {
+    await db.update(passwordResetTokens).set({ used: true }).where(eq(passwordResetTokens.id, id));
+  }
+
+  async updateUserPassword(id: string, hashedPassword: string): Promise<void> {
+    await db.update(users).set({ password: hashedPassword }).where(eq(users.id, id));
+  }
+
+  async getAppSetting(key: string): Promise<string | undefined> {
+    const [setting] = await db.select().from(appSettings).where(eq(appSettings.key, key));
+    return setting?.value;
+  }
+
+  async setAppSetting(key: string, value: string): Promise<void> {
+    const [existing] = await db.select().from(appSettings).where(eq(appSettings.key, key));
+    if (existing) {
+      await db.update(appSettings).set({ value, updatedAt: new Date() }).where(eq(appSettings.key, key));
+    } else {
+      await db.insert(appSettings).values({ key, value });
+    }
+  }
+
+  async getAllAppSettings(): Promise<Record<string, string>> {
+    const settings = await db.select().from(appSettings);
+    const result: Record<string, string> = {};
+    for (const s of settings) {
+      result[s.key] = s.value;
+    }
+    return result;
   }
 }
 

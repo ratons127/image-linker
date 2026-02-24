@@ -4,6 +4,7 @@ import session from "express-session";
 import multer from "multer";
 import { randomBytes, scryptSync, timingSafeEqual } from "crypto";
 import { storage } from "./storage";
+import { sendPasswordResetEmail } from "./email";
 import * as fs from "fs";
 import * as path from "path";
 import express from "express";
@@ -249,15 +250,78 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   app.post("/api/auth/forgot-password", rateLimit(3, 60000), async (req: Request, res: Response) => {
-    const { email } = req.body;
-    if (!email) {
-      return res.status(400).json({ message: "Email is required" });
-    }
+    try {
+      const { email } = req.body;
+      if (!email) {
+        return res.status(400).json({ message: "Email is required" });
+      }
 
-    return res.json({
-      message:
-        "If an account with that email exists, a reset link has been sent.",
-    });
+      const user = await storage.getUserByEmail(email);
+      if (user) {
+        const token = randomBytes(32).toString("hex");
+        const expiresAt = new Date(Date.now() + 60 * 60 * 1000);
+        await storage.createPasswordResetToken(user.id, token, expiresAt);
+
+        const resetLink = `https://${req.get("host")}/reset-password/${token}`;
+        await sendPasswordResetEmail(user.email, resetLink, user.username);
+
+        await storage.createAuditLog({
+          userId: user.id,
+          action: "password_reset_requested",
+          ip: getClientIp(req),
+          userAgent: req.headers["user-agent"],
+        });
+      }
+
+      return res.json({
+        message: "If an account with that email exists, a reset link has been sent.",
+      });
+    } catch (error) {
+      console.error("Forgot password error:", error);
+      return res.status(500).json({ message: "Internal server error" });
+    }
+  });
+
+  app.post("/api/auth/reset-password", rateLimit(5, 60000), async (req: Request, res: Response) => {
+    try {
+      const { token, newPassword } = req.body;
+      if (!token || !newPassword) {
+        return res.status(400).json({ message: "Token and new password are required" });
+      }
+
+      if (newPassword.length < 6) {
+        return res.status(400).json({ message: "Password must be at least 6 characters" });
+      }
+
+      const resetToken = await storage.getPasswordResetToken(token);
+      if (!resetToken) {
+        return res.status(400).json({ message: "Invalid or expired reset token" });
+      }
+
+      if (resetToken.used) {
+        return res.status(400).json({ message: "This reset token has already been used" });
+      }
+
+      if (new Date(resetToken.expiresAt) < new Date()) {
+        return res.status(400).json({ message: "This reset token has expired" });
+      }
+
+      const hashedPassword = hashPassword(newPassword);
+      await storage.updateUserPassword(resetToken.userId, hashedPassword);
+      await storage.markTokenUsed(resetToken.id);
+
+      await storage.createAuditLog({
+        userId: resetToken.userId,
+        action: "password_reset_completed",
+        ip: getClientIp(req),
+        userAgent: req.headers["user-agent"],
+      });
+
+      return res.json({ message: "Password has been reset successfully" });
+    } catch (error) {
+      console.error("Reset password error:", error);
+      return res.status(500).json({ message: "Internal server error" });
+    }
   });
 
   // ==================== IMAGE ROUTES ====================
@@ -979,6 +1043,47 @@ export async function registerRoutes(app: Express): Promise<Server> {
       return res.json({ message: "Image deleted" });
     } catch (error) {
       return res.status(500).json({ message: "Failed to delete image" });
+    }
+  });
+
+  // ==================== APP SETTINGS ROUTES ====================
+
+  app.get("/api/admin/settings", requireAdmin, async (req: Request, res: Response) => {
+    try {
+      const settings = await storage.getAllAppSettings();
+      return res.json(settings);
+    } catch (error) {
+      return res.status(500).json({ message: "Failed to load settings" });
+    }
+  });
+
+  app.put("/api/admin/settings", requireAdmin, async (req: Request, res: Response) => {
+    try {
+      const { settings } = req.body;
+      if (!settings || typeof settings !== "object") {
+        return res.status(400).json({ message: "Settings object is required" });
+      }
+
+      const validKeys = ["primaryColor", "accentColor", "fontFamily", "logoUrl", "appName"];
+      for (const [key, value] of Object.entries(settings)) {
+        if (!validKeys.includes(key)) {
+          return res.status(400).json({ message: `Invalid setting key: ${key}` });
+        }
+        await storage.setAppSetting(key, value as string);
+      }
+
+      return res.json({ message: "Settings updated successfully" });
+    } catch (error) {
+      return res.status(500).json({ message: "Failed to update settings" });
+    }
+  });
+
+  app.get("/api/settings/branding", async (req: Request, res: Response) => {
+    try {
+      const settings = await storage.getAllAppSettings();
+      return res.json(settings);
+    } catch (error) {
+      return res.status(500).json({ message: "Failed to load branding settings" });
     }
   });
 
