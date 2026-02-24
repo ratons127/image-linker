@@ -12,6 +12,9 @@ export const users = pgTable("users", {
   password: text("password").notNull(),
   isAdmin: boolean("is_admin").default(false).notNull(),
   isBlocked: boolean("is_blocked").default(false).notNull(),
+  storageLimit: integer("storage_limit").default(104857600).notNull(),
+  uploadLimit: integer("upload_limit").default(10485760).notNull(),
+  planTier: text("plan_tier").default("free").notNull(),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
@@ -27,6 +30,26 @@ export const images = pgTable("images", {
   shareCode: text("share_code").notNull().unique(),
   mimeType: text("mime_type").notNull(),
   size: integer("size").notNull(),
+  privacy: text("privacy").default("public").notNull(),
+  allowDownload: boolean("allow_download").default(true).notNull(),
+  linkPassword: text("link_password"),
+  expiresAt: timestamp("expires_at"),
+  viewLimit: integer("view_limit"),
+  viewCount: integer("view_count").default(0).notNull(),
+  isRevoked: boolean("is_revoked").default(false).notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const auditLogs = pgTable("audit_logs", {
+  id: varchar("id")
+    .primaryKey()
+    .default(sql`gen_random_uuid()`),
+  imageId: varchar("image_id").references(() => images.id),
+  userId: varchar("user_id").references(() => users.id),
+  action: text("action").notNull(),
+  ip: text("ip"),
+  userAgent: text("user_agent"),
+  details: text("details"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
@@ -49,3 +72,4 @@ export type InsertUser = z.infer<typeof insertUserSchema>;
 export type User = typeof users.$inferSelect;
 export type InsertImage = z.infer<typeof insertImageSchema>;
 export type Image = typeof images.$inferSelect;
+export type AuditLog = typeof auditLogs.$inferSelect;
