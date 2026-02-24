@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   StyleSheet,
   Text,
@@ -77,14 +77,21 @@ export default function ImageDetailScreen() {
     enabled: auditExpanded,
   });
 
-  if (image && !settingsLoaded) {
+  useEffect(() => {
+    setSettingsLoaded(false);
+    setAuditExpanded(false);
+  }, [id]);
+
+  useEffect(() => {
+    if (!image || settingsLoaded) return;
+
     setPrivacy(image.privacy);
     setAllowDownload(image.allowDownload);
     setLinkPassword("");
     setExpiresAt(image.expiresAt ?? "");
     setViewLimitInput(image.viewLimit != null ? String(image.viewLimit) : "");
     setSettingsLoaded(true);
-  }
+  }, [image, settingsLoaded]);
 
   const baseUrl = getApiUrl();
   const shareBase = getShareBaseUrl();

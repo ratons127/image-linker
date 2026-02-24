@@ -27,6 +27,20 @@ function setupCors(app: express.Application) {
       });
     }
 
+    if (process.env.ALLOWED_ORIGINS) {
+      process.env.ALLOWED_ORIGINS.split(",").forEach((value) => {
+        const originValue = value.trim();
+        if (!originValue) return;
+
+        if (originValue.startsWith("http://") || originValue.startsWith("https://")) {
+          origins.add(originValue);
+          return;
+        }
+
+        origins.add(`https://${originValue}`);
+      });
+    }
+
     const origin = req.header("origin");
 
     // Allow localhost origins for Expo web development (any port)
@@ -226,6 +240,10 @@ function setupErrorHandler(app: express.Application) {
 }
 
 (async () => {
+  if (process.env.TRUST_PROXY === "1" || process.env.TRUST_PROXY === "true") {
+    app.set("trust proxy", 1);
+  }
+
   setupCors(app);
   setupBodyParsing(app);
   setupRequestLogging(app);

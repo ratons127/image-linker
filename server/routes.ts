@@ -97,17 +97,44 @@ function getClientIp(req: Request): string {
   return (req.headers["x-forwarded-for"] as string)?.split(",")[0]?.trim() || req.ip || req.socket.remoteAddress || "unknown";
 }
 
+function envBool(name: string, fallback: boolean): boolean {
+  const raw = process.env[name];
+  if (raw == null) return fallback;
+  return raw === "1" || raw.toLowerCase() === "true";
+}
+
 export async function registerRoutes(app: Express): Promise<Server> {
+  const isProduction = process.env.NODE_ENV === "production";
+  const sessionCookieSecure = envBool("SESSION_COOKIE_SECURE", isProduction);
+  const sessionSecret = process.env.SESSION_SECRET || "dev-secret-change-me";
+  const sessionCookieSameSiteRaw = (process.env.SESSION_COOKIE_SAMESITE || "lax").toLowerCase();
+  const sessionCookieSameSite = (
+    sessionCookieSameSiteRaw === "lax" ||
+    sessionCookieSameSiteRaw === "strict" ||
+    sessionCookieSameSiteRaw === "none"
+      ? sessionCookieSameSiteRaw
+      : "lax"
+  ) as
+    | "lax"
+    | "strict"
+    | "none";
+
+  if (isProduction && sessionSecret === "dev-secret-change-me") {
+    throw new Error("SESSION_SECRET must be set in production");
+  }
+
   app.use(
     session({
-      secret: process.env.SESSION_SECRET || "dev-secret-change-me",
+      secret: sessionSecret,
+      proxy: isProduction,
       resave: false,
       saveUninitialized: false,
+      name: process.env.SESSION_COOKIE_NAME || "connect.sid",
       cookie: {
-        secure: false,
+        secure: sessionCookieSecure ? "auto" : false,
         httpOnly: true,
         maxAge: 7 * 24 * 60 * 60 * 1000,
-        sameSite: "lax",
+        sameSite: sessionCookieSameSite,
       },
     })
   );

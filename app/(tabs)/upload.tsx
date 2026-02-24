@@ -44,6 +44,7 @@ export default function UploadScreen() {
   const [privacy, setPrivacy] = useState<PrivacyOption>("public");
   const [imageData, setImageData] = useState<UploadedImageData | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const [uploadWarning, setUploadWarning] = useState<string | null>(null);
 
   const progressAnim = useRef(new Animated.Value(0)).current;
   const progressInterval = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -78,6 +79,7 @@ export default function UploadScreen() {
       setCopied(false);
       setImageData(null);
       setUploadError(null);
+      setUploadWarning(null);
       setUploadProgress(0);
     }
   }
@@ -109,6 +111,7 @@ export default function UploadScreen() {
 
     setUploading(true);
     setUploadError(null);
+    setUploadWarning(null);
     setUploadProgress(0);
 
     const abortController = new AbortController();
@@ -152,6 +155,11 @@ export default function UploadScreen() {
             privacy,
           });
         } catch (e: any) {
+          const message =
+            e?.message ||
+            "Image uploaded, but failed to apply privacy settings. Please update it from the image details screen.";
+          setUploadWarning(message);
+          Alert.alert("Privacy Settings Warning", message);
         }
       }
 
@@ -167,6 +175,7 @@ export default function UploadScreen() {
       if (error.name === "AbortError") {
         setUploadError("Upload cancelled");
       } else {
+        setUploadWarning(null);
         setUploadError(error.message || "Something went wrong");
         Alert.alert("Upload Failed", error.message || "Something went wrong");
       }
@@ -216,6 +225,7 @@ export default function UploadScreen() {
     setCopied(false);
     setImageData(null);
     setUploadError(null);
+    setUploadWarning(null);
     setUploadProgress(0);
     setPrivacy("public");
   }
@@ -376,6 +386,13 @@ export default function UploadScreen() {
 
             {shareLink && (
               <View style={styles.successSection}>
+                {uploadWarning ? (
+                  <View style={styles.warningBadge}>
+                    <Feather name="alert-triangle" size={16} color="#B45309" />
+                    <Text style={styles.warningText}>{uploadWarning}</Text>
+                  </View>
+                ) : null}
+
                 <View style={styles.successBadge}>
                   <Feather name="check-circle" size={18} color={Colors.success} />
                   <Text style={styles.successText}>Link Generated</Text>
@@ -667,6 +684,22 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontFamily: "Inter_600SemiBold",
     color: Colors.success,
+  },
+  warningBadge: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    backgroundColor: "#F59E0B15",
+    borderWidth: 1,
+    borderColor: "#F59E0B40",
+    borderRadius: 12,
+    padding: 12,
+  },
+  warningText: {
+    flex: 1,
+    fontSize: 13,
+    fontFamily: "Inter_500Medium",
+    color: "#B45309",
   },
   linkBox: {
     backgroundColor: Colors.surfaceAlt,
