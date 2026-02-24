@@ -21,6 +21,7 @@ import { useQuery } from "@tanstack/react-query";
 import { getApiUrl } from "@/lib/query-client";
 import { fetch } from "expo/fetch";
 import { useAuth } from "@/contexts/AuthContext";
+import { useBranding } from "@/contexts/BrandingContext";
 import Colors from "@/constants/colors";
 import * as Haptics from "expo-haptics";
 
@@ -66,6 +67,7 @@ const SORT_OPTIONS: { label: string; value: SortOption; icon: string }[] = [
 export default function GalleryScreen() {
   const insets = useSafeAreaInsets();
   const { user } = useAuth();
+  const { branding } = useBranding();
   const webTopInset = Platform.OS === "web" ? 67 : 0;
 
   const [searchQuery, setSearchQuery] = useState("");
@@ -191,7 +193,7 @@ export default function GalleryScreen() {
           { paddingTop: insets.top + webTopInset + 12 },
         ]}
       >
-        <Text style={styles.headerTitle}>Otiqo Share</Text>
+        <Text style={styles.headerTitle}>{branding.appName}</Text>
         <Text style={styles.headerCount}>
           {filteredImages.length} {filteredImages.length === 1 ? "image" : "images"}
         </Text>

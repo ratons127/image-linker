@@ -19,7 +19,8 @@ import { useAuth } from "@/contexts/AuthContext";
 import { apiRequest, getApiUrl } from "@/lib/query-client";
 import Colors from "@/constants/colors";
 import * as Haptics from "expo-haptics";
-import { useState } from "react";
+import { useState, useEffect } from "react";
+import { useBranding } from "@/contexts/BrandingContext";
 
 interface AdminUser {
   id: string;
@@ -68,7 +69,7 @@ interface AuditLog {
   createdAt: string;
 }
 
-type AdminTab = "Users" | "Content" | "Logs";
+type AdminTab = "Users" | "Content" | "Logs" | "Settings";
 type PlanTier = "free" | "pro" | "enterprise";
 
 function formatBytes(bytes: number): string {
@@ -96,6 +97,23 @@ export default function AdminScreen() {
   const [formUploadLimit, setFormUploadLimit] = useState("");
   const [formPlanTier, setFormPlanTier] = useState<PlanTier>("free");
   const [formError, setFormError] = useState("");
+
+  const { branding, refetch: refetchBranding } = useBranding();
+  const [brandAppName, setBrandAppName] = useState("");
+  const [brandPrimaryColor, setBrandPrimaryColor] = useState("");
+  const [brandAccentColor, setBrandAccentColor] = useState("");
+  const [brandFontFamily, setBrandFontFamily] = useState("");
+  const [brandLogoUrl, setBrandLogoUrl] = useState("");
+  const [brandSaving, setBrandSaving] = useState(false);
+  const [brandSuccess, setBrandSuccess] = useState(false);
+
+  useEffect(() => {
+    setBrandAppName(branding.appName);
+    setBrandPrimaryColor(branding.primaryColor);
+    setBrandAccentColor(branding.accentColor);
+    setBrandFontFamily(branding.fontFamily);
+    setBrandLogoUrl(branding.logoUrl);
+  }, [branding]);
 
   const { data: stats } = useQuery<AdminStats>({
     queryKey: ["/api/admin/stats"],
@@ -363,6 +381,30 @@ export default function AdminScreen() {
     });
   }
 
+  async function saveBrandingSettings() {
+    setBrandSaving(true);
+    setBrandSuccess(false);
+    try {
+      await apiRequest("PUT", "/api/admin/settings", {
+        settings: {
+          appName: brandAppName,
+          primaryColor: brandPrimaryColor,
+          accentColor: brandAccentColor,
+          fontFamily: brandFontFamily,
+          logoUrl: brandLogoUrl,
+        },
+      });
+      await refetchBranding();
+      setBrandSuccess(true);
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      setTimeout(() => setBrandSuccess(false), 3000);
+    } catch (e: any) {
+      showAlert("Error", e.message || "Failed to save settings");
+    } finally {
+      setBrandSaving(false);
+    }
+  }
+
   if (!user?.isAdmin) {
     return (
       <View style={[styles.container, { justifyContent: "center", alignItems: "center" }]}>
@@ -583,7 +625,7 @@ export default function AdminScreen() {
     );
   }
 
-  const tabs: AdminTab[] = ["Users", "Content", "Logs"];
+  const tabs: AdminTab[] = ["Users", "Content", "Logs", "Settings"];
 
   return (
     <View style={styles.container}>
@@ -642,7 +684,7 @@ export default function AdminScreen() {
             onPress={() => setActiveTab(tab)}
           >
             <Feather
-              name={tab === "Users" ? "users" : tab === "Content" ? "grid" : "file-text"}
+              name={tab === "Users" ? "users" : tab === "Content" ? "grid" : tab === "Logs" ? "file-text" : "sliders"}
               size={16}
               color={activeTab === tab ? Colors.primary : Colors.textTertiary}
             />
@@ -721,6 +763,119 @@ export default function AdminScreen() {
             />
           )}
         </>
+      )}
+
+      {activeTab === "Settings" && (
+        <ScrollView
+          contentContainerStyle={[styles.listContent, { paddingBottom: insets.bottom + 100 }]}
+          showsVerticalScrollIndicator={false}
+        >
+          <View style={settingsStyles.section}>
+            <View style={settingsStyles.sectionHeader}>
+              <Feather name="type" size={16} color={Colors.primary} />
+              <Text style={settingsStyles.sectionTitle}>App Identity</Text>
+            </View>
+            <View style={styles.inputGroup}>
+              <Text style={styles.inputLabel}>App Name</Text>
+              <TextInput
+                style={styles.input}
+                value={brandAppName}
+                onChangeText={setBrandAppName}
+                placeholder="e.g. Otiqo Share"
+                placeholderTextColor={Colors.textTertiary}
+              />
+            </View>
+            <View style={styles.inputGroup}>
+              <Text style={styles.inputLabel}>Logo URL</Text>
+              <TextInput
+                style={styles.input}
+                value={brandLogoUrl}
+                onChangeText={setBrandLogoUrl}
+                placeholder="https://example.com/logo.png"
+                placeholderTextColor={Colors.textTertiary}
+                autoCapitalize="none"
+              />
+            </View>
+          </View>
+
+          <View style={settingsStyles.section}>
+            <View style={settingsStyles.sectionHeader}>
+              <Feather name="droplet" size={16} color={Colors.primary} />
+              <Text style={settingsStyles.sectionTitle}>Colors</Text>
+            </View>
+            <View style={styles.inputGroup}>
+              <Text style={styles.inputLabel}>Primary Color</Text>
+              <View style={settingsStyles.colorInputRow}>
+                <View style={[settingsStyles.colorPreview, { backgroundColor: brandPrimaryColor || "#ccc" }]} />
+                <TextInput
+                  style={[styles.input, { flex: 1 }]}
+                  value={brandPrimaryColor}
+                  onChangeText={setBrandPrimaryColor}
+                  placeholder="#0D9488"
+                  placeholderTextColor={Colors.textTertiary}
+                  autoCapitalize="none"
+                />
+              </View>
+            </View>
+            <View style={styles.inputGroup}>
+              <Text style={styles.inputLabel}>Accent Color</Text>
+              <View style={settingsStyles.colorInputRow}>
+                <View style={[settingsStyles.colorPreview, { backgroundColor: brandAccentColor || "#ccc" }]} />
+                <TextInput
+                  style={[styles.input, { flex: 1 }]}
+                  value={brandAccentColor}
+                  onChangeText={setBrandAccentColor}
+                  placeholder="#F97066"
+                  placeholderTextColor={Colors.textTertiary}
+                  autoCapitalize="none"
+                />
+              </View>
+            </View>
+          </View>
+
+          <View style={settingsStyles.section}>
+            <View style={settingsStyles.sectionHeader}>
+              <Feather name="type" size={16} color={Colors.primary} />
+              <Text style={settingsStyles.sectionTitle}>Typography</Text>
+            </View>
+            <View style={styles.inputGroup}>
+              <Text style={styles.inputLabel}>Font Family</Text>
+              <TextInput
+                style={styles.input}
+                value={brandFontFamily}
+                onChangeText={setBrandFontFamily}
+                placeholder="Inter"
+                placeholderTextColor={Colors.textTertiary}
+              />
+            </View>
+          </View>
+
+          {brandSuccess && (
+            <View style={settingsStyles.successBox}>
+              <Feather name="check-circle" size={16} color={Colors.success} />
+              <Text style={settingsStyles.successText}>Settings saved successfully!</Text>
+            </View>
+          )}
+
+          <Pressable
+            style={({ pressed }) => [
+              settingsStyles.saveButton,
+              pressed && { opacity: 0.8, transform: [{ scale: 0.98 }] },
+              brandSaving && { opacity: 0.7 },
+            ]}
+            onPress={saveBrandingSettings}
+            disabled={brandSaving}
+          >
+            {brandSaving ? (
+              <ActivityIndicator size="small" color="#fff" />
+            ) : (
+              <>
+                <Feather name="save" size={18} color="#fff" />
+                <Text style={settingsStyles.saveButtonText}>Save Settings</Text>
+              </>
+            )}
+          </Pressable>
+        </ScrollView>
       )}
 
       <Modal visible={showAddModal} transparent animationType="fade" onRequestClose={() => setShowAddModal(false)}>
@@ -1426,6 +1581,68 @@ const styles = StyleSheet.create({
   },
   saveBtnText: {
     fontSize: 15,
+    fontFamily: "Inter_600SemiBold",
+    color: "#fff",
+  },
+});
+
+const settingsStyles = StyleSheet.create({
+  section: {
+    backgroundColor: Colors.surface,
+    borderRadius: 16,
+    padding: 16,
+    marginBottom: 12,
+    borderWidth: 1,
+    borderColor: Colors.borderLight,
+  },
+  sectionHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    marginBottom: 16,
+  },
+  sectionTitle: {
+    fontSize: 16,
+    fontFamily: "Inter_600SemiBold",
+    color: Colors.text,
+  },
+  colorInputRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+  },
+  colorPreview: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: Colors.border,
+  },
+  successBox: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    backgroundColor: Colors.success + "10",
+    borderRadius: 12,
+    padding: 14,
+    marginBottom: 12,
+  },
+  successText: {
+    fontSize: 14,
+    fontFamily: "Inter_500Medium",
+    color: Colors.success,
+  },
+  saveButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    backgroundColor: Colors.primary,
+    borderRadius: 14,
+    padding: 16,
+  },
+  saveButtonText: {
+    fontSize: 16,
     fontFamily: "Inter_600SemiBold",
     color: "#fff",
   },
