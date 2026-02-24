@@ -36,7 +36,7 @@ async function seed() {
     .insert(users)
     .values({
       username: "demo",
-      email: "demo@pixeldrop.app",
+      email: "demo@qtiqo.com",
       password: hashPassword("demo123"),
     })
     .returning();

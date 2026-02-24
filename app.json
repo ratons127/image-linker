@@ -1,7 +1,7 @@
 {
   "expo": {
-    "name": "PixelDrop",
-    "slug": "pixeldrop",
+    "name": "Otiqo Share",
+    "slug": "otiqo-share",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",

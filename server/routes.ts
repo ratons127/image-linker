@@ -1176,7 +1176,7 @@ function getSharePageHTML(name: string, imageUrl: string, createdAt: Date, allow
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>${name} - Shared via PixelDrop</title>
+  <title>${name} - Shared via Otiqo Share</title>
   <meta property="og:image" content="${imageUrl}">
   <meta property="og:title" content="${name}">
   <style>
@@ -1233,7 +1233,7 @@ function getSharePageHTML(name: string, imageUrl: string, createdAt: Date, allow
         <circle cx="8.5" cy="8.5" r="1.5"/>
         <polyline points="21 15 16 10 5 21"/>
       </svg>
-      <span>PixelDrop</span>
+      <span>Otiqo Share</span>
     </div>
     <div class="image-wrapper">
       <img src="${imageUrl}" alt="${name}" ${!allowDownload ? 'draggable="false"' : ''} />
@@ -1255,7 +1255,7 @@ function getPasswordPageHTML(shareCode: string, error?: string): string {
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Password Required - PixelDrop</title>
+  <title>Password Required - Otiqo Share</title>
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
     body {
@@ -1292,7 +1292,7 @@ function getPasswordPageHTML(shareCode: string, error?: string): string {
         <circle cx="8.5" cy="8.5" r="1.5"/>
         <polyline points="21 15 16 10 5 21"/>
       </svg>
-      <span>PixelDrop</span>
+      <span>Otiqo Share</span>
     </div>
     <svg class="lock-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
       <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/>
@@ -1316,7 +1316,7 @@ function getExpiredHTML(message: string): string {
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Unavailable - PixelDrop</title>
+  <title>Unavailable - Otiqo Share</title>
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
     body {
@@ -1346,7 +1346,7 @@ function getNotFoundHTML(): string {
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Not Found - PixelDrop</title>
+  <title>Not Found - Otiqo Share</title>
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
     body {

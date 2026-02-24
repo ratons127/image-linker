@@ -191,7 +191,7 @@ export default function GalleryScreen() {
           { paddingTop: insets.top + webTopInset + 12 },
         ]}
       >
-        <Text style={styles.headerTitle}>PixelDrop</Text>
+        <Text style={styles.headerTitle}>Otiqo Share</Text>
         <Text style={styles.headerCount}>
           {filteredImages.length} {filteredImages.length === 1 ? "image" : "images"}
         </Text>

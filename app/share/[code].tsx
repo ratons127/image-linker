@@ -189,7 +189,7 @@ export default function ShareScreen() {
       >
         <View style={styles.brandHeader}>
           <Feather name="share-2" size={20} color={Colors.primary} />
-          <Text style={styles.brandText}>PixelDrop</Text>
+          <Text style={styles.brandText}>Otiqo Share</Text>
         </View>
 
         {isImage && imageUrl ? (
