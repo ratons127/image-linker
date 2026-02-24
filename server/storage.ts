@@ -7,7 +7,7 @@ import {
   images,
 } from "@shared/schema";
 import { db } from "./db";
-import { eq, desc } from "drizzle-orm";
+import { eq, desc, ne, sql } from "drizzle-orm";
 
 export interface IStorage {
   getUser(id: string): Promise<User | undefined>;
@@ -19,6 +19,10 @@ export interface IStorage {
   getImageByShareCode(shareCode: string): Promise<Image | undefined>;
   createImage(image: InsertImage): Promise<Image>;
   deleteImage(id: string, userId: string): Promise<boolean>;
+  getAllUsers(): Promise<User[]>;
+  updateUser(id: string, data: Partial<Pick<User, "username" | "email" | "isBlocked" | "isAdmin">>): Promise<User | undefined>;
+  deleteUser(id: string): Promise<boolean>;
+  getImageCountByUser(userId: string): Promise<number>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -80,6 +84,36 @@ export class DatabaseStorage implements IStorage {
       .where(eq(images.id, id))
       .returning();
     return result.length > 0;
+  }
+
+  async getAllUsers(): Promise<User[]> {
+    return db.select().from(users).orderBy(desc(users.createdAt));
+  }
+
+  async updateUser(
+    id: string,
+    data: Partial<Pick<User, "username" | "email" | "isBlocked" | "isAdmin">>
+  ): Promise<User | undefined> {
+    const [user] = await db
+      .update(users)
+      .set(data)
+      .where(eq(users.id, id))
+      .returning();
+    return user;
+  }
+
+  async deleteUser(id: string): Promise<boolean> {
+    await db.delete(images).where(eq(images.userId, id));
+    const result = await db.delete(users).where(eq(users.id, id)).returning();
+    return result.length > 0;
+  }
+
+  async getImageCountByUser(userId: string): Promise<number> {
+    const result = await db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(images)
+      .where(eq(images.userId, userId));
+    return result[0]?.count ?? 0;
   }
 }
 
