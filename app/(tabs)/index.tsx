@@ -5,13 +5,13 @@ import {
   View,
   FlatList,
   Pressable,
-  Dimensions,
   ActivityIndicator,
   RefreshControl,
   Platform,
   Alert,
   TextInput,
   ScrollView,
+  useWindowDimensions,
 } from "react-native";
 import { Image } from "expo-image";
 import { router } from "expo-router";
@@ -22,13 +22,11 @@ import { getApiUrl } from "@/lib/query-client";
 import { fetch } from "expo/fetch";
 import { useAuth } from "@/contexts/AuthContext";
 import { useBranding } from "@/contexts/BrandingContext";
+import { useResponsiveLayout } from "@/hooks/useResponsiveLayout";
 import Colors from "@/constants/colors";
 import * as Haptics from "expo-haptics";
 
-const SCREEN_WIDTH = Dimensions.get("window").width;
 const GRID_GAP = 3;
-const NUM_COLUMNS = 3;
-const ITEM_SIZE = (SCREEN_WIDTH - GRID_GAP * (NUM_COLUMNS + 1)) / NUM_COLUMNS;
 
 interface ImageItem {
   id: string;
@@ -68,6 +66,7 @@ export default function GalleryScreen() {
   const insets = useSafeAreaInsets();
   const { user } = useAuth();
   const { branding } = useBranding();
+  const { screenWidth, gridColumns, gridItemSize, contentMaxWidth, isWide } = useResponsiveLayout();
   const webTopInset = Platform.OS === "web" ? 67 : 0;
 
   const [searchQuery, setSearchQuery] = useState("");
@@ -128,7 +127,7 @@ export default function GalleryScreen() {
       return (
         <Pressable
           style={({ pressed }) => [
-            styles.gridItem,
+            { width: gridItemSize, height: gridItemSize, borderRadius: 4, overflow: "hidden" as const },
             pressed && { opacity: 0.8 },
           ]}
           onPress={() => {
@@ -155,7 +154,7 @@ export default function GalleryScreen() {
         </Pressable>
       );
     },
-    []
+    [gridItemSize]
   );
 
   const renderEmpty = () => {
@@ -193,94 +192,96 @@ export default function GalleryScreen() {
           { paddingTop: insets.top + webTopInset + 12 },
         ]}
       >
-        <Text style={styles.headerTitle}>{branding.appName}</Text>
-        <Text style={styles.headerCount}>
-          {filteredImages.length} {filteredImages.length === 1 ? "image" : "images"}
-        </Text>
+        <View style={isWide ? { maxWidth: contentMaxWidth, alignSelf: "center" as const, width: "100%" as any } : undefined}>
+          <Text style={styles.headerTitle}>{branding.appName}</Text>
+          <Text style={styles.headerCount}>
+            {filteredImages.length} {filteredImages.length === 1 ? "image" : "images"}
+          </Text>
 
-        <View style={styles.searchContainer}>
-          <Feather name="search" size={16} color={Colors.textTertiary} style={styles.searchIcon} />
-          <TextInput
-            style={styles.searchInput}
-            placeholder="Search images..."
-            placeholderTextColor={Colors.textTertiary}
-            value={searchQuery}
-            onChangeText={setSearchQuery}
-            autoCapitalize="none"
-            autoCorrect={false}
-          />
-          {searchQuery.length > 0 && (
-            <Pressable onPress={() => setSearchQuery("")} hitSlop={8}>
-              <Feather name="x" size={16} color={Colors.textTertiary} />
+          <View style={styles.searchContainer}>
+            <Feather name="search" size={16} color={Colors.textTertiary} style={styles.searchIcon} />
+            <TextInput
+              style={styles.searchInput}
+              placeholder="Search images..."
+              placeholderTextColor={Colors.textTertiary}
+              value={searchQuery}
+              onChangeText={setSearchQuery}
+              autoCapitalize="none"
+              autoCorrect={false}
+            />
+            {searchQuery.length > 0 && (
+              <Pressable onPress={() => setSearchQuery("")} hitSlop={8}>
+                <Feather name="x" size={16} color={Colors.textTertiary} />
+              </Pressable>
+            )}
+          </View>
+
+          <View style={styles.controlsRow}>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.filterChipsContainer}
+            >
+              {FILTER_OPTIONS.map((opt) => (
+                <Pressable
+                  key={opt.value}
+                  style={[
+                    styles.filterChip,
+                    privacyFilter === opt.value && styles.filterChipActive,
+                  ]}
+                  onPress={() => setPrivacyFilter(opt.value)}
+                >
+                  <Text
+                    style={[
+                      styles.filterChipText,
+                      privacyFilter === opt.value && styles.filterChipTextActive,
+                    ]}
+                  >
+                    {opt.label}
+                  </Text>
+                </Pressable>
+              ))}
+            </ScrollView>
+
+            <Pressable
+              style={styles.sortButton}
+              onPress={() => setShowSortMenu(!showSortMenu)}
+            >
+              <Feather name="sliders" size={14} color={Colors.textSecondary} />
+              <Text style={styles.sortButtonText}>{currentSortLabel}</Text>
             </Pressable>
+          </View>
+
+          {showSortMenu && (
+            <View style={styles.sortMenu}>
+              {SORT_OPTIONS.map((opt) => (
+                <Pressable
+                  key={opt.value}
+                  style={[
+                    styles.sortMenuItem,
+                    sortOption === opt.value && styles.sortMenuItemActive,
+                  ]}
+                  onPress={() => {
+                    setSortOption(opt.value);
+                    setShowSortMenu(false);
+                  }}
+                >
+                  <Text
+                    style={[
+                      styles.sortMenuItemText,
+                      sortOption === opt.value && styles.sortMenuItemTextActive,
+                    ]}
+                  >
+                    {opt.label}
+                  </Text>
+                  {sortOption === opt.value && (
+                    <Feather name="check" size={14} color={Colors.primary} />
+                  )}
+                </Pressable>
+              ))}
+            </View>
           )}
         </View>
-
-        <View style={styles.controlsRow}>
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.filterChipsContainer}
-          >
-            {FILTER_OPTIONS.map((opt) => (
-              <Pressable
-                key={opt.value}
-                style={[
-                  styles.filterChip,
-                  privacyFilter === opt.value && styles.filterChipActive,
-                ]}
-                onPress={() => setPrivacyFilter(opt.value)}
-              >
-                <Text
-                  style={[
-                    styles.filterChipText,
-                    privacyFilter === opt.value && styles.filterChipTextActive,
-                  ]}
-                >
-                  {opt.label}
-                </Text>
-              </Pressable>
-            ))}
-          </ScrollView>
-
-          <Pressable
-            style={styles.sortButton}
-            onPress={() => setShowSortMenu(!showSortMenu)}
-          >
-            <Feather name="sliders" size={14} color={Colors.textSecondary} />
-            <Text style={styles.sortButtonText}>{currentSortLabel}</Text>
-          </Pressable>
-        </View>
-
-        {showSortMenu && (
-          <View style={styles.sortMenu}>
-            {SORT_OPTIONS.map((opt) => (
-              <Pressable
-                key={opt.value}
-                style={[
-                  styles.sortMenuItem,
-                  sortOption === opt.value && styles.sortMenuItemActive,
-                ]}
-                onPress={() => {
-                  setSortOption(opt.value);
-                  setShowSortMenu(false);
-                }}
-              >
-                <Text
-                  style={[
-                    styles.sortMenuItemText,
-                    sortOption === opt.value && styles.sortMenuItemTextActive,
-                  ]}
-                >
-                  {opt.label}
-                </Text>
-                {sortOption === opt.value && (
-                  <Feather name="check" size={14} color={Colors.primary} />
-                )}
-              </Pressable>
-            ))}
-          </View>
-        )}
       </View>
 
       {isLoading ? (
@@ -289,13 +290,15 @@ export default function GalleryScreen() {
         </View>
       ) : (
         <FlatList
+          key={`grid-${gridColumns}`}
           data={filteredImages}
           renderItem={renderItem}
           keyExtractor={(item) => item.id}
-          numColumns={NUM_COLUMNS}
+          numColumns={gridColumns}
           contentContainerStyle={[
             styles.gridContainer,
             { paddingBottom: insets.bottom + 100 },
+            isWide && { maxWidth: contentMaxWidth, alignSelf: "center" as const },
           ]}
           columnWrapperStyle={styles.row}
           showsVerticalScrollIndicator={false}
@@ -442,12 +445,6 @@ const styles = StyleSheet.create({
   row: {
     gap: GRID_GAP,
     marginBottom: GRID_GAP,
-  },
-  gridItem: {
-    width: ITEM_SIZE,
-    height: ITEM_SIZE,
-    borderRadius: 4,
-    overflow: "hidden",
   },
   gridImage: {
     width: "100%",

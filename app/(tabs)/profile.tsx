@@ -18,6 +18,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { apiRequest } from "@/lib/query-client";
 import Colors from "@/constants/colors";
 import * as Haptics from "expo-haptics";
+import { useResponsiveLayout } from "@/hooks/useResponsiveLayout";
 
 interface StorageData {
   storageUsed: number;
@@ -30,6 +31,7 @@ interface StorageData {
 export default function ProfileScreen() {
   const insets = useSafeAreaInsets();
   const { user, logout } = useAuth();
+  const { contentMaxWidth, isWide } = useResponsiveLayout();
   const webTopInset = Platform.OS === "web" ? 67 : 0;
 
   const { data: storageData } = useQuery<StorageData>({
@@ -114,7 +116,9 @@ export default function ProfileScreen() {
           { paddingTop: insets.top + webTopInset + 12 },
         ]}
       >
-        <Text style={styles.headerTitle}>Profile</Text>
+        <View style={isWide ? { maxWidth: contentMaxWidth, alignSelf: 'center', width: '100%' } : undefined}>
+          <Text style={styles.headerTitle}>Profile</Text>
+        </View>
       </View>
 
       <ScrollView
@@ -122,6 +126,7 @@ export default function ProfileScreen() {
         contentContainerStyle={[
           styles.content,
           { paddingBottom: insets.bottom + 100 },
+          isWide && { maxWidth: contentMaxWidth, alignSelf: 'center', width: '100%' },
         ]}
         showsVerticalScrollIndicator={false}
       >

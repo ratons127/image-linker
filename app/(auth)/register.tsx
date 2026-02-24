@@ -14,12 +14,14 @@ import { Link, router } from "expo-router";
 import { Feather } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAuth } from "@/contexts/AuthContext";
+import { useResponsiveLayout } from "@/hooks/useResponsiveLayout";
 import Colors from "@/constants/colors";
 import * as Haptics from "expo-haptics";
 
 export default function RegisterScreen() {
   const { register } = useAuth();
   const insets = useSafeAreaInsets();
+  const { contentMaxWidth, isWide } = useResponsiveLayout();
   const [username, setUsername] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -57,7 +59,7 @@ export default function RegisterScreen() {
       keyboardVerticalOffset={90}
     >
       <ScrollView
-        contentContainerStyle={[styles.container, { paddingBottom: insets.bottom + 24 }]}
+        contentContainerStyle={[styles.container, { paddingBottom: insets.bottom + 24 }, isWide && { maxWidth: contentMaxWidth, alignSelf: 'center' as const, width: '100%' }]}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >

@@ -8,7 +8,6 @@ import {
   ScrollView,
   Platform,
   Alert,
-  Dimensions,
   Share,
   Switch,
   TextInput,
@@ -22,8 +21,7 @@ import { getApiUrl, getShareBaseUrl, apiRequest } from "@/lib/query-client";
 import Colors from "@/constants/colors";
 import * as Haptics from "expo-haptics";
 import * as Clipboard from "expo-clipboard";
-
-const SCREEN_WIDTH = Dimensions.get("window").width;
+import { useResponsiveLayout } from "@/hooks/useResponsiveLayout";
 
 interface ImageDetail {
   id: string;
@@ -56,6 +54,7 @@ interface AuditLogEntry {
 export default function ImageDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const insets = useSafeAreaInsets();
+  const { screenWidth, contentMaxWidth, isWide } = useResponsiveLayout();
   const queryClient = useQueryClient();
   const webTopInset = Platform.OS === "web" ? 67 : 0;
   const [copied, setCopied] = useState(false);
@@ -268,16 +267,16 @@ export default function ImageDetailScreen() {
         contentContainerStyle={{ paddingBottom: insets.bottom + 40 }}
         showsVerticalScrollIndicator={false}
       >
-        <View style={styles.imageContainer}>
+        <View style={[styles.imageContainer, { width: screenWidth }]}>
           <Image
             source={{ uri: imageUrl }}
-            style={styles.fullImage}
+            style={{ width: screenWidth, height: screenWidth * 0.75 }}
             contentFit="contain"
             transition={300}
           />
         </View>
 
-        <View style={styles.detailsSection}>
+        <View style={[styles.detailsSection, isWide && { maxWidth: contentMaxWidth, alignSelf: 'center' as const, width: '100%' }]}>
           {/* Share Link Section */}
           <View style={styles.sectionCard}>
             <Text style={styles.sectionTitle}>Share Link</Text>
@@ -585,11 +584,8 @@ const styles = StyleSheet.create({
   },
   imageContainer: {
     backgroundColor: "#0F172A",
-    width: SCREEN_WIDTH,
   },
   fullImage: {
-    width: SCREEN_WIDTH,
-    height: SCREEN_WIDTH * 0.75,
   },
   detailsSection: {
     padding: 16,

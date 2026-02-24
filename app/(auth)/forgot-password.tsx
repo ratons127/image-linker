@@ -14,12 +14,14 @@ import { router } from "expo-router";
 import { Feather } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAuth } from "@/contexts/AuthContext";
+import { useResponsiveLayout } from "@/hooks/useResponsiveLayout";
 import Colors from "@/constants/colors";
 import * as Haptics from "expo-haptics";
 
 export default function ForgotPasswordScreen() {
   const { forgotPassword } = useAuth();
   const insets = useSafeAreaInsets();
+  const { contentMaxWidth, isWide } = useResponsiveLayout();
   const [email, setEmail] = useState("");
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -47,7 +49,7 @@ export default function ForgotPasswordScreen() {
 
   if (sent) {
     return (
-      <View style={[styles.flex, styles.centeredContainer]}>
+      <View style={[styles.flex, styles.centeredContainer, isWide && { maxWidth: contentMaxWidth, alignSelf: 'center' as const, width: '100%' }]}>
         <View style={styles.successCircle}>
           <Feather name="check" size={40} color={Colors.success} />
         </View>
@@ -70,7 +72,7 @@ export default function ForgotPasswordScreen() {
       keyboardVerticalOffset={90}
     >
       <ScrollView
-        contentContainerStyle={[styles.container, { paddingBottom: insets.bottom + 24 }]}
+        contentContainerStyle={[styles.container, { paddingBottom: insets.bottom + 24 }, isWide && { maxWidth: contentMaxWidth, alignSelf: 'center' as const, width: '100%' }]}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >

@@ -21,6 +21,7 @@ import Colors from "@/constants/colors";
 import * as Haptics from "expo-haptics";
 import { useState, useEffect } from "react";
 import { useBranding } from "@/contexts/BrandingContext";
+import { useResponsiveLayout } from "@/hooks/useResponsiveLayout";
 
 interface AdminUser {
   id: string;
@@ -85,6 +86,8 @@ export default function AdminScreen() {
   const { user } = useAuth();
   const queryClient = useQueryClient();
   const webTopInset = Platform.OS === "web" ? 67 : 0;
+  const { contentMaxWidth, isWide } = useResponsiveLayout();
+  const wideStyle = isWide ? { maxWidth: contentMaxWidth, alignSelf: 'center' as const, width: '100%' as const } : undefined;
 
   const [activeTab, setActiveTab] = useState<AdminTab>("Users");
   const [showAddModal, setShowAddModal] = useState(false);
@@ -630,21 +633,23 @@ export default function AdminScreen() {
   return (
     <View style={styles.container}>
       <View style={[styles.header, { paddingTop: insets.top + webTopInset + 12 }]}>
-        <Text style={styles.headerTitle}>Admin Panel</Text>
-        {activeTab === "Users" && (
-          <Pressable
-            style={({ pressed }) => [styles.addButton, pressed && { opacity: 0.8, transform: [{ scale: 0.95 }] }]}
-            onPress={handleAdd}
-            testID="add-user-button"
-          >
-            <Feather name="user-plus" size={18} color="#fff" />
-            <Text style={styles.addButtonText}>Add User</Text>
-          </Pressable>
-        )}
+        <View style={[{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', width: '100%' }, wideStyle]}>
+          <Text style={styles.headerTitle}>Admin Panel</Text>
+          {activeTab === "Users" && (
+            <Pressable
+              style={({ pressed }) => [styles.addButton, pressed && { opacity: 0.8, transform: [{ scale: 0.95 }] }]}
+              onPress={handleAdd}
+              testID="add-user-button"
+            >
+              <Feather name="user-plus" size={18} color="#fff" />
+              <Text style={styles.addButtonText}>Add User</Text>
+            </Pressable>
+          )}
+        </View>
       </View>
 
       <View style={styles.statsDashboard}>
-        <View style={styles.statsGrid}>
+        <View style={[styles.statsGrid, wideStyle]}>
           <View style={styles.dashStatCard}>
             <View style={[styles.dashStatIcon, { backgroundColor: Colors.primary + "15" }]}>
               <Feather name="users" size={18} color={Colors.primary} />
@@ -677,6 +682,7 @@ export default function AdminScreen() {
       </View>
 
       <View style={styles.tabBar}>
+        <View style={[{ flexDirection: 'row', width: '100%' }, wideStyle]}>
         {tabs.map((tab) => (
           <Pressable
             key={tab}
@@ -691,6 +697,7 @@ export default function AdminScreen() {
             <Text style={[styles.tabText, activeTab === tab && styles.tabTextActive]}>{tab}</Text>
           </Pressable>
         ))}
+        </View>
       </View>
 
       {activeTab === "Users" && (
@@ -709,7 +716,7 @@ export default function AdminScreen() {
               data={users}
               keyExtractor={(item) => item.id}
               renderItem={renderUserCard}
-              contentContainerStyle={[styles.listContent, { paddingBottom: insets.bottom + 100 }]}
+              contentContainerStyle={[styles.listContent, { paddingBottom: insets.bottom + 100 }, wideStyle]}
               scrollEnabled={!!users && users.length > 0}
               showsVerticalScrollIndicator={false}
             />
@@ -733,7 +740,7 @@ export default function AdminScreen() {
               data={images}
               keyExtractor={(item) => item.id}
               renderItem={renderImageCard}
-              contentContainerStyle={[styles.listContent, { paddingBottom: insets.bottom + 100 }]}
+              contentContainerStyle={[styles.listContent, { paddingBottom: insets.bottom + 100 }, wideStyle]}
               scrollEnabled={!!images && images.length > 0}
               showsVerticalScrollIndicator={false}
             />
@@ -757,7 +764,7 @@ export default function AdminScreen() {
               data={auditLogs}
               keyExtractor={(item) => item.id}
               renderItem={renderLogItem}
-              contentContainerStyle={[styles.listContent, { paddingBottom: insets.bottom + 100 }]}
+              contentContainerStyle={[styles.listContent, { paddingBottom: insets.bottom + 100 }, wideStyle]}
               scrollEnabled={!!auditLogs && auditLogs.length > 0}
               showsVerticalScrollIndicator={false}
             />
@@ -767,7 +774,7 @@ export default function AdminScreen() {
 
       {activeTab === "Settings" && (
         <ScrollView
-          contentContainerStyle={[styles.listContent, { paddingBottom: insets.bottom + 100 }]}
+          contentContainerStyle={[styles.listContent, { paddingBottom: insets.bottom + 100 }, wideStyle]}
           showsVerticalScrollIndicator={false}
         >
           <View style={settingsStyles.section}>

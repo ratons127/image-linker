@@ -18,6 +18,7 @@ import { getApiUrl, getShareBaseUrl, apiRequest } from "@/lib/query-client";
 import { fetch } from "expo/fetch";
 import { File } from "expo-file-system";
 import Colors from "@/constants/colors";
+import { useResponsiveLayout } from "@/hooks/useResponsiveLayout";
 import * as Haptics from "expo-haptics";
 import * as Clipboard from "expo-clipboard";
 import { router } from "expo-router";
@@ -33,6 +34,7 @@ interface UploadedImageData {
 export default function UploadScreen() {
   const insets = useSafeAreaInsets();
   const queryClient = useQueryClient();
+  const { contentMaxWidth, isWide } = useResponsiveLayout();
   const webTopInset = Platform.OS === "web" ? 67 : 0;
   const [selectedImage, setSelectedImage] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
@@ -231,11 +233,13 @@ export default function UploadScreen() {
           { paddingTop: insets.top + webTopInset + 12 },
         ]}
       >
-        <Text style={styles.headerTitle}>Upload</Text>
-        <Text style={styles.headerSubtitle}>Share images with a private link</Text>
+        <View style={isWide ? { maxWidth: contentMaxWidth, alignSelf: 'center' as const, width: '100%' } : undefined}>
+          <Text style={styles.headerTitle}>Upload</Text>
+          <Text style={styles.headerSubtitle}>Share images with a private link</Text>
+        </View>
       </View>
 
-      <View style={[styles.content, { paddingBottom: insets.bottom + 100 }]}>
+      <View style={[styles.content, { paddingBottom: insets.bottom + 100 }, isWide && { maxWidth: contentMaxWidth, alignSelf: 'center' as const, width: '100%' }]}>
         {!selectedImage ? (
           <Pressable
             style={({ pressed }) => [
