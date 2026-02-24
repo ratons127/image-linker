@@ -1036,7 +1036,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   // ==================== SUBSCRIPTION ROUTES ====================
 
-  app.get("/api/plans", async (_req: Request, res: Response) => {
+  app.get("/api/plans", async (req: Request, res: Response) => {
     const plans = [
       {
         id: "free",
