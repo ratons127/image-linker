@@ -62,6 +62,17 @@ function requireAuth(req: Request, res: Response, next: Function) {
   next();
 }
 
+async function requireAdmin(req: Request, res: Response, next: Function) {
+  if (!req.session.userId) {
+    return res.status(401).json({ message: "Not authenticated" });
+  }
+  const user = await storage.getUser(req.session.userId);
+  if (!user || !user.isAdmin) {
+    return res.status(403).json({ message: "Admin access required" });
+  }
+  next();
+}
+
 export async function registerRoutes(app: Express): Promise<Server> {
   app.use(
     session({
@@ -115,6 +126,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         id: user.id,
         username: user.username,
         email: user.email,
+        isAdmin: user.isAdmin,
       });
     } catch (error) {
       console.error("Register error:", error);
@@ -137,11 +149,16 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(401).json({ message: "Invalid credentials" });
       }
 
+      if (user.isBlocked) {
+        return res.status(403).json({ message: "Your account has been blocked. Please contact support." });
+      }
+
       req.session.userId = user.id;
       return res.json({
         id: user.id,
         username: user.username,
         email: user.email,
+        isAdmin: user.isAdmin,
       });
     } catch (error) {
       console.error("Login error:", error);
@@ -169,10 +186,16 @@ export async function registerRoutes(app: Express): Promise<Server> {
       return res.status(401).json({ message: "User not found" });
     }
 
+    if (user.isBlocked) {
+      req.session.destroy(() => {});
+      return res.status(403).json({ message: "Your account has been blocked." });
+    }
+
     return res.json({
       id: user.id,
       username: user.username,
       email: user.email,
+      isAdmin: user.isAdmin,
     });
   });
 
@@ -312,6 +335,197 @@ export async function registerRoutes(app: Express): Promise<Server> {
       return res.send(getSharePageHTML(image.originalName, imageUrl, image.createdAt));
     } catch (error) {
       return res.status(500).send("Error loading shared image");
+    }
+  });
+
+  // ==================== ADMIN ROUTES ====================
+
+  app.get("/api/admin/users", requireAdmin, async (req: Request, res: Response) => {
+    try {
+      const allUsers = await storage.getAllUsers();
+      const usersWithCounts = await Promise.all(
+        allUsers.map(async (u) => {
+          const imageCount = await storage.getImageCountByUser(u.id);
+          return {
+            id: u.id,
+            username: u.username,
+            email: u.email,
+            isAdmin: u.isAdmin,
+            isBlocked: u.isBlocked,
+            createdAt: u.createdAt,
+            imageCount,
+          };
+        })
+      );
+      return res.json(usersWithCounts);
+    } catch (error) {
+      console.error("Admin get users error:", error);
+      return res.status(500).json({ message: "Failed to load users" });
+    }
+  });
+
+  app.post("/api/admin/users", requireAdmin, async (req: Request, res: Response) => {
+    try {
+      const { username, email, password, isAdmin } = req.body;
+
+      if (!username || !email || !password) {
+        return res.status(400).json({ message: "Username, email, and password are required" });
+      }
+
+      if (password.length < 6) {
+        return res.status(400).json({ message: "Password must be at least 6 characters" });
+      }
+
+      const existingUser = await storage.getUserByUsername(username);
+      if (existingUser) {
+        return res.status(400).json({ message: "Username already taken" });
+      }
+
+      const existingEmail = await storage.getUserByEmail(email);
+      if (existingEmail) {
+        return res.status(400).json({ message: "Email already registered" });
+      }
+
+      const hashedPassword = hashPassword(password);
+      const user = await storage.createUser({
+        username,
+        email,
+        password: hashedPassword,
+      });
+
+      if (isAdmin) {
+        await storage.updateUser(user.id, { isAdmin: true });
+      }
+
+      return res.json({
+        id: user.id,
+        username: user.username,
+        email: user.email,
+        isAdmin: isAdmin || false,
+        isBlocked: false,
+      });
+    } catch (error) {
+      console.error("Admin create user error:", error);
+      return res.status(500).json({ message: "Failed to create user" });
+    }
+  });
+
+  app.put("/api/admin/users/:id", requireAdmin, async (req: Request, res: Response) => {
+    try {
+      const { username, email } = req.body;
+      const targetUser = await storage.getUser(req.params.id);
+      if (!targetUser) {
+        return res.status(404).json({ message: "User not found" });
+      }
+
+      if (username && username !== targetUser.username) {
+        const existing = await storage.getUserByUsername(username);
+        if (existing) {
+          return res.status(400).json({ message: "Username already taken" });
+        }
+      }
+
+      if (email && email !== targetUser.email) {
+        const existing = await storage.getUserByEmail(email);
+        if (existing) {
+          return res.status(400).json({ message: "Email already registered" });
+        }
+      }
+
+      const updateData: any = {};
+      if (username) updateData.username = username;
+      if (email) updateData.email = email;
+
+      const updated = await storage.updateUser(req.params.id, updateData);
+      return res.json({
+        id: updated!.id,
+        username: updated!.username,
+        email: updated!.email,
+        isAdmin: updated!.isAdmin,
+        isBlocked: updated!.isBlocked,
+      });
+    } catch (error) {
+      console.error("Admin update user error:", error);
+      return res.status(500).json({ message: "Failed to update user" });
+    }
+  });
+
+  app.delete("/api/admin/users/:id", requireAdmin, async (req: Request, res: Response) => {
+    try {
+      const targetUser = await storage.getUser(req.params.id);
+      if (!targetUser) {
+        return res.status(404).json({ message: "User not found" });
+      }
+
+      if (targetUser.id === req.session.userId) {
+        return res.status(400).json({ message: "You cannot delete your own account" });
+      }
+
+      if (targetUser.isAdmin) {
+        return res.status(400).json({ message: "Cannot delete another admin user" });
+      }
+
+      const userImages = await storage.getImagesByUser(targetUser.id);
+      for (const img of userImages) {
+        const filePath = path.join(UPLOADS_DIR, img.filename);
+        if (fs.existsSync(filePath)) {
+          fs.unlinkSync(filePath);
+        }
+      }
+
+      await storage.deleteUser(targetUser.id);
+      return res.json({ message: "User deleted" });
+    } catch (error) {
+      console.error("Admin delete user error:", error);
+      return res.status(500).json({ message: "Failed to delete user" });
+    }
+  });
+
+  app.post("/api/admin/users/:id/block", requireAdmin, async (req: Request, res: Response) => {
+    try {
+      const targetUser = await storage.getUser(req.params.id);
+      if (!targetUser) {
+        return res.status(404).json({ message: "User not found" });
+      }
+
+      if (targetUser.id === req.session.userId) {
+        return res.status(400).json({ message: "You cannot block yourself" });
+      }
+
+      if (targetUser.isAdmin) {
+        return res.status(400).json({ message: "Cannot block another admin" });
+      }
+
+      const updated = await storage.updateUser(req.params.id, { isBlocked: true });
+      return res.json({
+        id: updated!.id,
+        username: updated!.username,
+        email: updated!.email,
+        isAdmin: updated!.isAdmin,
+        isBlocked: updated!.isBlocked,
+      });
+    } catch (error) {
+      return res.status(500).json({ message: "Failed to block user" });
+    }
+  });
+
+  app.post("/api/admin/users/:id/unblock", requireAdmin, async (req: Request, res: Response) => {
+    try {
+      const targetUser = await storage.getUser(req.params.id);
+      if (!targetUser) {
+        return res.status(404).json({ message: "User not found" });
+      }
+
+      const updated = await storage.updateUser(req.params.id, { isBlocked: false });
+      return res.json({
+        id: updated!.id,
+        username: updated!.username,
+        email: updated!.email,
+        isAdmin: updated!.isAdmin,
+        isBlocked: updated!.isBlocked,
+      });
+    } catch (error) {
+      return res.status(500).json({ message: "Failed to unblock user" });
     }
   });
 
