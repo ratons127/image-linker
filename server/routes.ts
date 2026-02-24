@@ -494,7 +494,28 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(401).json({ message: "Incorrect password" });
       }
 
-      return res.json({ verified: true });
+      await storage.updateImage(image.id, { viewCount: image.viewCount + 1 });
+
+      await storage.createAuditLog({
+        imageId: image.id,
+        action: "image_unlocked",
+        ip: getClientIp(req),
+        userAgent: req.headers["user-agent"],
+      });
+
+      return res.json({
+        verified: true,
+        id: image.id,
+        originalName: image.originalName,
+        shareCode: image.shareCode,
+        mimeType: image.mimeType,
+        filename: image.filename,
+        createdAt: image.createdAt,
+        allowDownload: image.allowDownload,
+        viewCount: image.viewCount + 1,
+        viewLimit: image.viewLimit,
+        expiresAt: image.expiresAt,
+      });
     } catch (error) {
       return res.status(500).json({ message: "Verification failed" });
     }
@@ -535,7 +556,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         userId: req.session?.userId || undefined,
       });
 
-      return res.json({
+      const responseData: any = {
         id: image.id,
         originalName: image.originalName,
         shareCode: image.shareCode,
@@ -546,7 +567,13 @@ export async function registerRoutes(app: Express): Promise<Server> {
         viewCount: image.viewCount + 1,
         viewLimit: image.viewLimit,
         expiresAt: image.expiresAt,
-      });
+      };
+
+      if (!needsPassword) {
+        responseData.filename = image.filename;
+      }
+
+      return res.json(responseData);
     } catch (error) {
       return res.status(500).json({ message: "Failed to load shared image" });
     }
