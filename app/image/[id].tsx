@@ -9,12 +9,15 @@ import {
   Platform,
   Alert,
   Dimensions,
+  Share,
+  Switch,
+  TextInput,
 } from "react-native";
 import { Image } from "expo-image";
 import { router, useLocalSearchParams } from "expo-router";
 import { Feather } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
 import { getApiUrl, apiRequest } from "@/lib/query-client";
 import Colors from "@/constants/colors";
 import * as Haptics from "expo-haptics";
@@ -29,6 +32,24 @@ interface ImageDetail {
   shareCode: string;
   mimeType: string;
   size: number;
+  privacy: string;
+  allowDownload: boolean;
+  linkPassword: string | null;
+  expiresAt: string | null;
+  viewLimit: number | null;
+  viewCount: number;
+  isRevoked: boolean;
+  createdAt: string;
+}
+
+interface AuditLogEntry {
+  id: string;
+  imageId: string;
+  userId: string | null;
+  action: string;
+  ip: string | null;
+  userAgent: string | null;
+  details: string | null;
   createdAt: string;
 }
 
@@ -40,19 +61,105 @@ export default function ImageDetailScreen() {
   const [copied, setCopied] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
+  const [privacy, setPrivacy] = useState("public");
+  const [allowDownload, setAllowDownload] = useState(true);
+  const [linkPassword, setLinkPassword] = useState("");
+  const [expiresAt, setExpiresAt] = useState("");
+  const [viewLimitInput, setViewLimitInput] = useState("");
+  const [settingsLoaded, setSettingsLoaded] = useState(false);
+  const [auditExpanded, setAuditExpanded] = useState(false);
+
   const { data: image, isLoading } = useQuery<ImageDetail>({
     queryKey: [`/api/images/${id}`],
   });
 
+  const { data: auditLogs } = useQuery<AuditLogEntry[]>({
+    queryKey: [`/api/images/${id}/audit-logs`],
+    enabled: auditExpanded,
+  });
+
+  if (image && !settingsLoaded) {
+    setPrivacy(image.privacy);
+    setAllowDownload(image.allowDownload);
+    setLinkPassword("");
+    setExpiresAt(image.expiresAt ?? "");
+    setViewLimitInput(image.viewLimit != null ? String(image.viewLimit) : "");
+    setSettingsLoaded(true);
+  }
+
   const baseUrl = getApiUrl();
   const imageUrl = image ? `${baseUrl}uploads/${image.filename}` : "";
   const shareLink = image ? `${baseUrl}share/${image.shareCode}` : "";
+
+  const settingsMutation = useMutation({
+    mutationFn: async (settings: Record<string, unknown>) => {
+      await apiRequest("PUT", `/api/images/${id}/settings`, settings);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: [`/api/images/${id}`] });
+      queryClient.invalidateQueries({ queryKey: ["/api/images"] });
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      Alert.alert("Success", "Settings saved");
+    },
+    onError: () => {
+      Alert.alert("Error", "Failed to save settings");
+    },
+  });
+
+  const revokeMutation = useMutation({
+    mutationFn: async () => {
+      await apiRequest("POST", `/api/images/${id}/revoke`);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: [`/api/images/${id}`] });
+      queryClient.invalidateQueries({ queryKey: ["/api/images"] });
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    },
+    onError: () => {
+      Alert.alert("Error", "Failed to revoke link");
+    },
+  });
+
+  const regenerateMutation = useMutation({
+    mutationFn: async () => {
+      await apiRequest("POST", `/api/images/${id}/regenerate-link`);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: [`/api/images/${id}`] });
+      queryClient.invalidateQueries({ queryKey: ["/api/images"] });
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      setSettingsLoaded(false);
+    },
+    onError: () => {
+      Alert.alert("Error", "Failed to regenerate link");
+    },
+  });
 
   async function copyLink() {
     await Clipboard.setStringAsync(shareLink);
     setCopied(true);
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     setTimeout(() => setCopied(false), 3000);
+  }
+
+  async function handleShare() {
+    try {
+      await Share.share({
+        message: shareLink,
+        url: shareLink,
+      });
+    } catch (_e) {}
+  }
+
+  function handleSaveSettings() {
+    const settings: Record<string, unknown> = {
+      privacy,
+      allowDownload,
+      linkPassword: linkPassword || null,
+      expiresAt: expiresAt || null,
+      viewLimit: viewLimitInput ? parseInt(viewLimitInput, 10) : null,
+    };
+    settingsMutation.mutate(settings);
   }
 
   async function handleDelete() {
@@ -63,7 +170,7 @@ export default function ImageDetailScreen() {
         queryClient.invalidateQueries({ queryKey: ["/api/images"] });
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
         router.back();
-      } catch (error) {
+      } catch (_error) {
         Alert.alert("Error", "Failed to delete image");
       } finally {
         setDeleting(false);
@@ -102,6 +209,15 @@ export default function ImageDetailScreen() {
     return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
   };
 
+  const maskIp = (ip: string | null) => {
+    if (!ip) return "Unknown";
+    const parts = ip.split(".");
+    if (parts.length === 4) {
+      return `${parts[0]}.${parts[1]}.***.***`;
+    }
+    return ip.substring(0, Math.min(ip.length, 8)) + "***";
+  };
+
   if (isLoading) {
     return (
       <View style={[styles.container, styles.centered]}>
@@ -120,6 +236,8 @@ export default function ImageDetailScreen() {
       </View>
     );
   }
+
+  const privacyOptions = ["public", "unlisted", "private"] as const;
 
   return (
     <View style={styles.container}>
@@ -159,7 +277,8 @@ export default function ImageDetailScreen() {
         </View>
 
         <View style={styles.detailsSection}>
-          <View style={styles.shareSection}>
+          {/* Share Link Section */}
+          <View style={styles.sectionCard}>
             <Text style={styles.sectionTitle}>Share Link</Text>
             <View style={styles.linkBox}>
               <Feather name="link" size={16} color={Colors.primary} />
@@ -167,31 +286,234 @@ export default function ImageDetailScreen() {
                 {shareLink}
               </Text>
             </View>
+            <View style={styles.shareButtons}>
+              <Pressable
+                style={({ pressed }) => [
+                  styles.actionButton,
+                  styles.copyBtn,
+                  copied && styles.copiedButton,
+                  pressed && { opacity: 0.9 },
+                ]}
+                onPress={copyLink}
+              >
+                <Feather
+                  name={copied ? "check" : "copy"}
+                  size={16}
+                  color={copied ? Colors.success : "#fff"}
+                />
+                <Text style={[styles.actionButtonText, copied && { color: Colors.success }]}>
+                  {copied ? "Copied!" : "Copy"}
+                </Text>
+              </Pressable>
+              <Pressable
+                style={({ pressed }) => [
+                  styles.actionButton,
+                  styles.shareBtn,
+                  pressed && { opacity: 0.9 },
+                ]}
+                onPress={handleShare}
+              >
+                <Feather name="share" size={16} color="#fff" />
+                <Text style={styles.actionButtonText}>Share</Text>
+              </Pressable>
+            </View>
+          </View>
+
+          {/* Privacy Settings Section */}
+          <View style={styles.sectionCard}>
+            <Text style={styles.sectionTitle}>Privacy Settings</Text>
+
+            <Text style={styles.fieldLabel}>Privacy</Text>
+            <View style={styles.chipRow}>
+              {privacyOptions.map((opt) => (
+                <Pressable
+                  key={opt}
+                  style={[styles.chip, privacy === opt && styles.chipActive]}
+                  onPress={() => setPrivacy(opt)}
+                >
+                  <Text style={[styles.chipText, privacy === opt && styles.chipTextActive]}>
+                    {opt.charAt(0).toUpperCase() + opt.slice(1)}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+
+            <View style={styles.toggleRow}>
+              <Text style={styles.fieldLabel}>Allow Downloads</Text>
+              <Switch
+                value={allowDownload}
+                onValueChange={setAllowDownload}
+                trackColor={{ false: Colors.border, true: Colors.primary }}
+                thumbColor="#fff"
+              />
+            </View>
+
+            <Text style={styles.fieldLabel}>Password Protection</Text>
+            <TextInput
+              style={styles.textInput}
+              placeholder="Set password (leave empty to remove)"
+              placeholderTextColor={Colors.textTertiary}
+              value={linkPassword}
+              onChangeText={setLinkPassword}
+              secureTextEntry
+              autoCapitalize="none"
+            />
+            {image.linkPassword && (
+              <Text style={styles.hintText}>Password is currently set</Text>
+            )}
+
+            <Text style={styles.fieldLabel}>Expiring Link (ISO date)</Text>
+            <TextInput
+              style={styles.textInput}
+              placeholder="e.g. 2025-12-31T23:59:59Z"
+              placeholderTextColor={Colors.textTertiary}
+              value={expiresAt}
+              onChangeText={setExpiresAt}
+              autoCapitalize="none"
+            />
+
+            <Text style={styles.fieldLabel}>View Limit</Text>
+            <TextInput
+              style={styles.textInput}
+              placeholder="Max views (empty = unlimited)"
+              placeholderTextColor={Colors.textTertiary}
+              value={viewLimitInput}
+              onChangeText={setViewLimitInput}
+              keyboardType="number-pad"
+            />
+
             <Pressable
               style={({ pressed }) => [
-                styles.copyButton,
-                copied && styles.copiedButton,
+                styles.saveButton,
                 pressed && { opacity: 0.9 },
+                settingsMutation.isPending && { opacity: 0.7 },
               ]}
-              onPress={copyLink}
+              onPress={handleSaveSettings}
+              disabled={settingsMutation.isPending}
             >
-              <Feather
-                name={copied ? "check" : "copy"}
-                size={18}
-                color={copied ? Colors.success : "#fff"}
-              />
-              <Text
-                style={[
-                  styles.copyButtonText,
-                  copied && { color: Colors.success },
-                ]}
-              >
-                {copied ? "Copied!" : "Copy Share Link"}
-              </Text>
+              {settingsMutation.isPending ? (
+                <ActivityIndicator size="small" color="#fff" />
+              ) : (
+                <>
+                  <Feather name="save" size={16} color="#fff" />
+                  <Text style={styles.saveButtonText}>Save Settings</Text>
+                </>
+              )}
             </Pressable>
           </View>
 
-          <View style={styles.metaSection}>
+          {/* Link Management Section */}
+          <View style={styles.sectionCard}>
+            <Text style={styles.sectionTitle}>Link Management</Text>
+
+            <View style={styles.statsGrid}>
+              <View style={styles.statItem}>
+                <Text style={styles.statValue}>{image.viewCount}</Text>
+                <Text style={styles.statLabel}>Views</Text>
+              </View>
+              <View style={styles.statItem}>
+                <Text style={styles.statValue}>
+                  {image.viewLimit != null ? image.viewLimit : "\u221E"}
+                </Text>
+                <Text style={styles.statLabel}>Limit</Text>
+              </View>
+            </View>
+
+            {image.expiresAt && (
+              <View style={styles.infoRow}>
+                <Feather name="clock" size={14} color={Colors.textSecondary} />
+                <Text style={styles.infoText}>Expires: {formatDate(image.expiresAt)}</Text>
+              </View>
+            )}
+
+            {image.isRevoked && (
+              <View style={[styles.infoRow, styles.revokedBadge]}>
+                <Feather name="slash" size={14} color={Colors.error} />
+                <Text style={[styles.infoText, { color: Colors.error }]}>Link is revoked</Text>
+              </View>
+            )}
+
+            <View style={styles.linkActions}>
+              <Pressable
+                style={({ pressed }) => [
+                  styles.dangerButton,
+                  pressed && { opacity: 0.9 },
+                  revokeMutation.isPending && { opacity: 0.7 },
+                ]}
+                onPress={() => revokeMutation.mutate()}
+                disabled={revokeMutation.isPending}
+              >
+                {revokeMutation.isPending ? (
+                  <ActivityIndicator size="small" color={Colors.error} />
+                ) : (
+                  <>
+                    <Feather name="slash" size={16} color={Colors.error} />
+                    <Text style={styles.dangerButtonText}>Revoke Link</Text>
+                  </>
+                )}
+              </Pressable>
+              <Pressable
+                style={({ pressed }) => [
+                  styles.outlineButton,
+                  pressed && { opacity: 0.9 },
+                  regenerateMutation.isPending && { opacity: 0.7 },
+                ]}
+                onPress={() => regenerateMutation.mutate()}
+                disabled={regenerateMutation.isPending}
+              >
+                {regenerateMutation.isPending ? (
+                  <ActivityIndicator size="small" color={Colors.primary} />
+                ) : (
+                  <>
+                    <Feather name="refresh-cw" size={16} color={Colors.primary} />
+                    <Text style={styles.outlineButtonText}>Regenerate Link</Text>
+                  </>
+                )}
+              </Pressable>
+            </View>
+          </View>
+
+          {/* Audit Log Section */}
+          <View style={styles.sectionCard}>
+            <Pressable
+              style={styles.auditHeader}
+              onPress={() => setAuditExpanded(!auditExpanded)}
+            >
+              <Text style={styles.sectionTitle}>Audit Log</Text>
+              <Feather
+                name={auditExpanded ? "chevron-up" : "chevron-down"}
+                size={20}
+                color={Colors.textSecondary}
+              />
+            </Pressable>
+
+            {auditExpanded && (
+              <View style={styles.auditContent}>
+                {!auditLogs ? (
+                  <ActivityIndicator size="small" color={Colors.primary} />
+                ) : auditLogs.length === 0 ? (
+                  <Text style={styles.emptyText}>No audit logs yet</Text>
+                ) : (
+                  auditLogs.map((log) => (
+                    <View key={log.id} style={styles.auditRow}>
+                      <View style={styles.auditIcon}>
+                        <Feather name="eye" size={14} color={Colors.textTertiary} />
+                      </View>
+                      <View style={styles.auditInfo}>
+                        <Text style={styles.auditAction}>{log.action}</Text>
+                        <Text style={styles.auditMeta}>
+                          {maskIp(log.ip)} &middot; {formatDate(log.createdAt)}
+                        </Text>
+                      </View>
+                    </View>
+                  ))
+                )}
+              </View>
+            )}
+          </View>
+
+          {/* Details Section */}
+          <View style={styles.sectionCard}>
             <Text style={styles.sectionTitle}>Details</Text>
             <View style={styles.metaRow}>
               <Feather name="file" size={16} color={Colors.textTertiary} />
@@ -225,7 +547,7 @@ export default function ImageDetailScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: Colors.background,
+    backgroundColor: "#F8FAFB",
   },
   centered: {
     justifyContent: "center",
@@ -237,7 +559,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     paddingHorizontal: 16,
     paddingBottom: 12,
-    backgroundColor: Colors.surface,
+    backgroundColor: "#FFFFFF",
     borderBottomWidth: 1,
     borderBottomColor: Colors.borderLight,
     gap: 12,
@@ -269,25 +591,29 @@ const styles = StyleSheet.create({
     height: SCREEN_WIDTH * 0.75,
   },
   detailsSection: {
-    padding: 20,
-    gap: 24,
+    padding: 16,
+    gap: 16,
   },
-  shareSection: {
+  sectionCard: {
+    backgroundColor: "#FFFFFF",
+    borderRadius: 14,
+    padding: 16,
     gap: 12,
+    borderWidth: 1,
+    borderColor: Colors.border,
   },
   sectionTitle: {
     fontSize: 16,
     fontFamily: "Inter_600SemiBold",
     color: Colors.text,
-    marginBottom: 4,
   },
   linkBox: {
     flexDirection: "row",
     alignItems: "center",
     gap: 10,
     backgroundColor: Colors.surfaceAlt,
-    borderRadius: 12,
-    padding: 14,
+    borderRadius: 10,
+    padding: 12,
     borderWidth: 1,
     borderColor: Colors.border,
   },
@@ -297,27 +623,227 @@ const styles = StyleSheet.create({
     fontFamily: "Inter_400Regular",
     color: Colors.textSecondary,
   },
-  copyButton: {
+  shareButtons: {
+    flexDirection: "row",
+    gap: 10,
+  },
+  actionButton: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    borderRadius: 12,
+    padding: 14,
+  },
+  copyBtn: {
+    backgroundColor: "#0D9488",
+  },
+  shareBtn: {
+    backgroundColor: "#0F766E",
+  },
+  copiedButton: {
+    backgroundColor: "#22C55E" + "15",
+    borderWidth: 1.5,
+    borderColor: "#22C55E",
+  },
+  actionButtonText: {
+    fontSize: 14,
+    fontFamily: "Inter_600SemiBold",
+    color: "#fff",
+  },
+  fieldLabel: {
+    fontSize: 13,
+    fontFamily: "Inter_500Medium",
+    color: Colors.textSecondary,
+    marginTop: 4,
+  },
+  chipRow: {
+    flexDirection: "row",
+    gap: 8,
+  },
+  chip: {
+    flex: 1,
+    paddingVertical: 10,
+    borderRadius: 10,
+    alignItems: "center",
+    backgroundColor: Colors.surfaceAlt,
+    borderWidth: 1.5,
+    borderColor: Colors.border,
+  },
+  chipActive: {
+    backgroundColor: "#0D9488" + "15",
+    borderColor: "#0D9488",
+  },
+  chipText: {
+    fontSize: 13,
+    fontFamily: "Inter_500Medium",
+    color: Colors.textSecondary,
+  },
+  chipTextActive: {
+    color: "#0D9488",
+    fontFamily: "Inter_600SemiBold",
+  },
+  toggleRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingVertical: 4,
+  },
+  textInput: {
+    borderWidth: 1,
+    borderColor: Colors.border,
+    borderRadius: 10,
+    padding: 12,
+    fontSize: 14,
+    fontFamily: "Inter_400Regular",
+    color: Colors.text,
+    backgroundColor: Colors.surfaceAlt,
+  },
+  hintText: {
+    fontSize: 12,
+    fontFamily: "Inter_400Regular",
+    color: "#22C55E",
+    marginTop: -4,
+  },
+  saveButton: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
     gap: 8,
-    backgroundColor: Colors.primary,
-    borderRadius: 14,
-    padding: 16,
+    backgroundColor: "#0D9488",
+    borderRadius: 12,
+    padding: 14,
+    marginTop: 4,
   },
-  copiedButton: {
-    backgroundColor: Colors.success + "15",
-    borderWidth: 1.5,
-    borderColor: Colors.success,
-  },
-  copyButtonText: {
+  saveButtonText: {
     fontSize: 15,
     fontFamily: "Inter_600SemiBold",
     color: "#fff",
   },
-  metaSection: {
+  statsGrid: {
+    flexDirection: "row",
     gap: 12,
+  },
+  statItem: {
+    flex: 1,
+    backgroundColor: Colors.surfaceAlt,
+    borderRadius: 10,
+    padding: 14,
+    alignItems: "center",
+    gap: 4,
+  },
+  statValue: {
+    fontSize: 22,
+    fontFamily: "Inter_700Bold",
+    color: Colors.text,
+  },
+  statLabel: {
+    fontSize: 12,
+    fontFamily: "Inter_500Medium",
+    color: Colors.textSecondary,
+  },
+  infoRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    paddingVertical: 4,
+  },
+  revokedBadge: {
+    backgroundColor: "#EF4444" + "10",
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+  },
+  infoText: {
+    fontSize: 13,
+    fontFamily: "Inter_400Regular",
+    color: Colors.textSecondary,
+  },
+  linkActions: {
+    flexDirection: "row",
+    gap: 10,
+    marginTop: 4,
+  },
+  dangerButton: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    borderRadius: 12,
+    padding: 14,
+    borderWidth: 1.5,
+    borderColor: "#EF4444",
+    backgroundColor: "#EF4444" + "08",
+  },
+  dangerButtonText: {
+    fontSize: 14,
+    fontFamily: "Inter_600SemiBold",
+    color: "#EF4444",
+  },
+  outlineButton: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    borderRadius: 12,
+    padding: 14,
+    borderWidth: 1.5,
+    borderColor: "#0D9488",
+    backgroundColor: "#0D9488" + "08",
+  },
+  outlineButtonText: {
+    fontSize: 14,
+    fontFamily: "Inter_600SemiBold",
+    color: "#0D9488",
+  },
+  auditHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+  auditContent: {
+    gap: 8,
+  },
+  emptyText: {
+    fontSize: 13,
+    fontFamily: "Inter_400Regular",
+    color: Colors.textTertiary,
+    textAlign: "center",
+    paddingVertical: 12,
+  },
+  auditRow: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 10,
+    paddingVertical: 8,
+    borderTopWidth: 1,
+    borderTopColor: Colors.borderLight,
+  },
+  auditIcon: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: Colors.surfaceAlt,
+    alignItems: "center",
+    justifyContent: "center",
+    marginTop: 2,
+  },
+  auditInfo: {
+    flex: 1,
+    gap: 2,
+  },
+  auditAction: {
+    fontSize: 14,
+    fontFamily: "Inter_500Medium",
+    color: Colors.text,
+  },
+  auditMeta: {
+    fontSize: 12,
+    fontFamily: "Inter_400Regular",
+    color: Colors.textTertiary,
   },
   metaRow: {
     flexDirection: "row",
@@ -345,6 +871,6 @@ const styles = StyleSheet.create({
   linkText: {
     fontSize: 14,
     fontFamily: "Inter_600SemiBold",
-    color: Colors.primary,
+    color: "#0D9488",
   },
 });

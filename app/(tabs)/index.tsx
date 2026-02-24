@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import {
   StyleSheet,
   Text,
@@ -10,6 +10,8 @@ import {
   RefreshControl,
   Platform,
   Alert,
+  TextInput,
+  ScrollView,
 } from "react-native";
 import { Image } from "expo-image";
 import { router } from "expo-router";
@@ -34,13 +36,42 @@ interface ImageItem {
   shareCode: string;
   mimeType: string;
   size: number;
+  privacy: string;
+  allowDownload: boolean;
+  viewCount: number;
+  viewLimit: number | null;
+  expiresAt: string | null;
+  isRevoked: boolean;
+  linkPassword: string | null;
   createdAt: string;
 }
+
+type PrivacyFilter = "all" | "public" | "unlisted" | "private";
+type SortOption = "newest" | "oldest" | "largest" | "smallest";
+
+const FILTER_OPTIONS: { label: string; value: PrivacyFilter }[] = [
+  { label: "All", value: "all" },
+  { label: "Public", value: "public" },
+  { label: "Unlisted", value: "unlisted" },
+  { label: "Private", value: "private" },
+];
+
+const SORT_OPTIONS: { label: string; value: SortOption; icon: string }[] = [
+  { label: "Newest", value: "newest", icon: "arrow-down" },
+  { label: "Oldest", value: "oldest", icon: "arrow-up" },
+  { label: "Largest", value: "largest", icon: "arrow-down" },
+  { label: "Smallest", value: "smallest", icon: "arrow-up" },
+];
 
 export default function GalleryScreen() {
   const insets = useSafeAreaInsets();
   const { user } = useAuth();
   const webTopInset = Platform.OS === "web" ? 67 : 0;
+
+  const [searchQuery, setSearchQuery] = useState("");
+  const [privacyFilter, setPrivacyFilter] = useState<PrivacyFilter>("all");
+  const [sortOption, setSortOption] = useState<SortOption>("newest");
+  const [showSortMenu, setShowSortMenu] = useState(false);
 
   const {
     data: images,
@@ -51,6 +82,41 @@ export default function GalleryScreen() {
     queryKey: ["/api/images"],
     enabled: !!user,
   });
+
+  const filteredImages = useMemo(() => {
+    if (!images) return [];
+    let result = [...images];
+
+    if (searchQuery.trim()) {
+      const q = searchQuery.toLowerCase().trim();
+      result = result.filter(
+        (img) =>
+          img.filename.toLowerCase().includes(q) ||
+          img.originalName.toLowerCase().includes(q)
+      );
+    }
+
+    if (privacyFilter !== "all") {
+      result = result.filter((img) => img.privacy === privacyFilter);
+    }
+
+    result.sort((a, b) => {
+      switch (sortOption) {
+        case "newest":
+          return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+        case "oldest":
+          return new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
+        case "largest":
+          return b.size - a.size;
+        case "smallest":
+          return a.size - b.size;
+        default:
+          return 0;
+      }
+    });
+
+    return result;
+  }, [images, searchQuery, privacyFilter, sortOption]);
 
   const renderItem = useCallback(
     ({ item }: { item: ImageItem }) => {
@@ -74,6 +140,16 @@ export default function GalleryScreen() {
             contentFit="cover"
             transition={200}
           />
+          {item.privacy === "private" && (
+            <View style={styles.privacyBadge}>
+              <Feather name="lock" size={10} color="#fff" />
+            </View>
+          )}
+          {item.privacy === "unlisted" && (
+            <View style={[styles.privacyBadge, styles.privacyBadgeUnlisted]}>
+              <Feather name="eye-off" size={10} color="#fff" />
+            </View>
+          )}
         </Pressable>
       );
     },
@@ -105,6 +181,8 @@ export default function GalleryScreen() {
     );
   };
 
+  const currentSortLabel = SORT_OPTIONS.find((s) => s.value === sortOption)?.label ?? "Newest";
+
   return (
     <View style={styles.container}>
       <View
@@ -115,8 +193,92 @@ export default function GalleryScreen() {
       >
         <Text style={styles.headerTitle}>PixelDrop</Text>
         <Text style={styles.headerCount}>
-          {images?.length ?? 0} {(images?.length ?? 0) === 1 ? "image" : "images"}
+          {filteredImages.length} {filteredImages.length === 1 ? "image" : "images"}
         </Text>
+
+        <View style={styles.searchContainer}>
+          <Feather name="search" size={16} color={Colors.textTertiary} style={styles.searchIcon} />
+          <TextInput
+            style={styles.searchInput}
+            placeholder="Search images..."
+            placeholderTextColor={Colors.textTertiary}
+            value={searchQuery}
+            onChangeText={setSearchQuery}
+            autoCapitalize="none"
+            autoCorrect={false}
+          />
+          {searchQuery.length > 0 && (
+            <Pressable onPress={() => setSearchQuery("")} hitSlop={8}>
+              <Feather name="x" size={16} color={Colors.textTertiary} />
+            </Pressable>
+          )}
+        </View>
+
+        <View style={styles.controlsRow}>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.filterChipsContainer}
+          >
+            {FILTER_OPTIONS.map((opt) => (
+              <Pressable
+                key={opt.value}
+                style={[
+                  styles.filterChip,
+                  privacyFilter === opt.value && styles.filterChipActive,
+                ]}
+                onPress={() => setPrivacyFilter(opt.value)}
+              >
+                <Text
+                  style={[
+                    styles.filterChipText,
+                    privacyFilter === opt.value && styles.filterChipTextActive,
+                  ]}
+                >
+                  {opt.label}
+                </Text>
+              </Pressable>
+            ))}
+          </ScrollView>
+
+          <Pressable
+            style={styles.sortButton}
+            onPress={() => setShowSortMenu(!showSortMenu)}
+          >
+            <Feather name="sliders" size={14} color={Colors.textSecondary} />
+            <Text style={styles.sortButtonText}>{currentSortLabel}</Text>
+          </Pressable>
+        </View>
+
+        {showSortMenu && (
+          <View style={styles.sortMenu}>
+            {SORT_OPTIONS.map((opt) => (
+              <Pressable
+                key={opt.value}
+                style={[
+                  styles.sortMenuItem,
+                  sortOption === opt.value && styles.sortMenuItemActive,
+                ]}
+                onPress={() => {
+                  setSortOption(opt.value);
+                  setShowSortMenu(false);
+                }}
+              >
+                <Text
+                  style={[
+                    styles.sortMenuItemText,
+                    sortOption === opt.value && styles.sortMenuItemTextActive,
+                  ]}
+                >
+                  {opt.label}
+                </Text>
+                {sortOption === opt.value && (
+                  <Feather name="check" size={14} color={Colors.primary} />
+                )}
+              </Pressable>
+            ))}
+          </View>
+        )}
       </View>
 
       {isLoading ? (
@@ -125,7 +287,7 @@ export default function GalleryScreen() {
         </View>
       ) : (
         <FlatList
-          data={images ?? []}
+          data={filteredImages}
           renderItem={renderItem}
           keyExtractor={(item) => item.id}
           numColumns={NUM_COLUMNS}
@@ -157,7 +319,7 @@ const styles = StyleSheet.create({
   },
   header: {
     paddingHorizontal: 20,
-    paddingBottom: 16,
+    paddingBottom: 12,
     backgroundColor: Colors.surface,
     borderBottomWidth: 1,
     borderBottomColor: Colors.borderLight,
@@ -172,6 +334,100 @@ const styles = StyleSheet.create({
     fontFamily: "Inter_500Medium",
     color: Colors.textSecondary,
     marginTop: 4,
+  },
+  searchContainer: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: Colors.background,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    marginTop: 12,
+    height: 40,
+  },
+  searchIcon: {
+    marginRight: 8,
+  },
+  searchInput: {
+    flex: 1,
+    fontSize: 14,
+    fontFamily: "Inter_400Regular",
+    color: Colors.text,
+    height: 40,
+    ...(Platform.OS === "web" ? { outlineStyle: "none" as any } : {}),
+  },
+  controlsRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    marginTop: 10,
+    gap: 8,
+  },
+  filterChipsContainer: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
+  filterChip: {
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+    borderRadius: 20,
+    backgroundColor: Colors.background,
+    borderWidth: 1,
+    borderColor: Colors.border,
+  },
+  filterChipActive: {
+    backgroundColor: Colors.primary,
+    borderColor: Colors.primary,
+  },
+  filterChipText: {
+    fontSize: 12,
+    fontFamily: "Inter_500Medium",
+    color: Colors.textSecondary,
+  },
+  filterChipTextActive: {
+    color: "#fff",
+  },
+  sortButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 20,
+    backgroundColor: Colors.background,
+    borderWidth: 1,
+    borderColor: Colors.border,
+  },
+  sortButtonText: {
+    fontSize: 12,
+    fontFamily: "Inter_500Medium",
+    color: Colors.textSecondary,
+  },
+  sortMenu: {
+    marginTop: 8,
+    backgroundColor: Colors.surface,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    overflow: "hidden",
+  },
+  sortMenuItem: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+  },
+  sortMenuItemActive: {
+    backgroundColor: Colors.background,
+  },
+  sortMenuItemText: {
+    fontSize: 13,
+    fontFamily: "Inter_400Regular",
+    color: Colors.text,
+  },
+  sortMenuItemTextActive: {
+    fontFamily: "Inter_600SemiBold",
+    color: Colors.primary,
   },
   loadingContainer: {
     flex: 1,
@@ -194,6 +450,20 @@ const styles = StyleSheet.create({
   gridImage: {
     width: "100%",
     height: "100%",
+  },
+  privacyBadge: {
+    position: "absolute",
+    top: 4,
+    right: 4,
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    backgroundColor: "rgba(0,0,0,0.55)",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  privacyBadgeUnlisted: {
+    backgroundColor: "rgba(100,116,139,0.7)",
   },
   emptyContainer: {
     flex: 1,

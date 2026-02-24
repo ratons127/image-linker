@@ -1,19 +1,20 @@
-import { useState } from "react";
+import { useState, useEffect, useRef } from "react";
 import {
   StyleSheet,
   Text,
   View,
   Pressable,
-  ActivityIndicator,
   Platform,
   Alert,
+  Share,
+  Animated,
 } from "react-native";
 import { Image } from "expo-image";
 import * as ImagePicker from "expo-image-picker";
 import { Feather } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useQueryClient } from "@tanstack/react-query";
-import { getApiUrl } from "@/lib/query-client";
+import { getApiUrl, apiRequest } from "@/lib/query-client";
 import { fetch } from "expo/fetch";
 import { File } from "expo-file-system";
 import Colors from "@/constants/colors";
@@ -21,14 +22,46 @@ import * as Haptics from "expo-haptics";
 import * as Clipboard from "expo-clipboard";
 import { router } from "expo-router";
 
+type PrivacyOption = "public" | "unlisted" | "private";
+
+interface UploadedImageData {
+  id: number;
+  shareCode: string;
+  [key: string]: any;
+}
+
 export default function UploadScreen() {
   const insets = useSafeAreaInsets();
   const queryClient = useQueryClient();
   const webTopInset = Platform.OS === "web" ? 67 : 0;
   const [selectedImage, setSelectedImage] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState(0);
   const [shareLink, setShareLink] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [privacy, setPrivacy] = useState<PrivacyOption>("public");
+  const [imageData, setImageData] = useState<UploadedImageData | null>(null);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+
+  const progressAnim = useRef(new Animated.Value(0)).current;
+  const progressInterval = useRef<ReturnType<typeof setInterval> | null>(null);
+  const abortControllerRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    Animated.timing(progressAnim, {
+      toValue: uploadProgress,
+      duration: 200,
+      useNativeDriver: false,
+    }).start();
+  }, [uploadProgress]);
+
+  useEffect(() => {
+    return () => {
+      if (progressInterval.current) {
+        clearInterval(progressInterval.current);
+      }
+    };
+  }, []);
 
   async function pickImage() {
     const result = await ImagePicker.launchImageLibraryAsync({
@@ -41,6 +74,31 @@ export default function UploadScreen() {
       setSelectedImage(result.assets[0].uri);
       setShareLink(null);
       setCopied(false);
+      setImageData(null);
+      setUploadError(null);
+      setUploadProgress(0);
+    }
+  }
+
+  function startProgressSimulation() {
+    let progress = 0;
+    progressInterval.current = setInterval(() => {
+      progress += Math.random() * 15 + 5;
+      if (progress >= 90) {
+        progress = 90;
+        if (progressInterval.current) {
+          clearInterval(progressInterval.current);
+          progressInterval.current = null;
+        }
+      }
+      setUploadProgress(Math.min(progress, 90));
+    }, 300);
+  }
+
+  function stopProgressSimulation() {
+    if (progressInterval.current) {
+      clearInterval(progressInterval.current);
+      progressInterval.current = null;
     }
   }
 
@@ -48,6 +106,14 @@ export default function UploadScreen() {
     if (!selectedImage) return;
 
     setUploading(true);
+    setUploadError(null);
+    setUploadProgress(0);
+
+    const abortController = new AbortController();
+    abortControllerRef.current = abortController;
+
+    startProgressSimulation();
+
     try {
       const baseUrl = getApiUrl();
       const formData = new FormData();
@@ -65,6 +131,7 @@ export default function UploadScreen() {
         method: "POST",
         body: formData,
         credentials: "include",
+        signal: abortController.signal,
       });
 
       if (!res.ok) {
@@ -73,16 +140,47 @@ export default function UploadScreen() {
       }
 
       const data = await res.json();
+
+      stopProgressSimulation();
+      setUploadProgress(100);
+
+      if (privacy !== "public") {
+        try {
+          await apiRequest("PUT", `/api/images/${data.id}/settings`, {
+            privacy,
+          });
+        } catch (e: any) {
+        }
+      }
+
       const link = `${baseUrl}share/${data.shareCode}`;
       setShareLink(link);
+      setImageData(data);
       queryClient.invalidateQueries({ queryKey: ["/api/images"] });
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     } catch (error: any) {
-      Alert.alert("Upload Failed", error.message || "Something went wrong");
+      stopProgressSimulation();
+      setUploadProgress(0);
+      if (error.name === "AbortError") {
+        setUploadError("Upload cancelled");
+      } else {
+        setUploadError(error.message || "Something went wrong");
+        Alert.alert("Upload Failed", error.message || "Something went wrong");
+      }
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
     } finally {
       setUploading(false);
+      abortControllerRef.current = null;
     }
+  }
+
+  function cancelUpload() {
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+    }
+    stopProgressSimulation();
+    setUploading(false);
+    setUploadProgress(0);
   }
 
   async function copyLink() {
@@ -93,11 +191,36 @@ export default function UploadScreen() {
     setTimeout(() => setCopied(false), 3000);
   }
 
+  async function handleShare() {
+    if (!shareLink) return;
+    try {
+      await Share.share({
+        message: shareLink,
+        url: shareLink,
+      });
+    } catch (e: any) {
+    }
+  }
+
+  function handleViewDetails() {
+    if (!imageData) return;
+    router.push({ pathname: "/image/[id]", params: { id: imageData.id } });
+  }
+
   function reset() {
     setSelectedImage(null);
     setShareLink(null);
     setCopied(false);
+    setImageData(null);
+    setUploadError(null);
+    setUploadProgress(0);
+    setPrivacy("public");
   }
+
+  const progressWidth = progressAnim.interpolate({
+    inputRange: [0, 100],
+    outputRange: ["0%", "100%"],
+  });
 
   return (
     <View style={styles.container}>
@@ -137,33 +260,116 @@ export default function UploadScreen() {
                 contentFit="cover"
                 transition={300}
               />
-              {!shareLink && (
+              {!shareLink && !uploading && (
                 <Pressable style={styles.changeBtn} onPress={pickImage}>
                   <Feather name="refresh-cw" size={16} color="#fff" />
                 </Pressable>
               )}
             </View>
 
-            {!shareLink ? (
+            {!shareLink && !uploading && !uploadError && (
+              <View style={styles.privacySection}>
+                <Text style={styles.privacyLabel}>Privacy</Text>
+                <View style={styles.privacyChips}>
+                  {(["public", "unlisted", "private"] as PrivacyOption[]).map((opt) => (
+                    <Pressable
+                      key={opt}
+                      style={[
+                        styles.privacyChip,
+                        privacy === opt && styles.privacyChipActive,
+                      ]}
+                      onPress={() => setPrivacy(opt)}
+                    >
+                      <Feather
+                        name={opt === "public" ? "globe" : opt === "unlisted" ? "link" : "lock"}
+                        size={14}
+                        color={privacy === opt ? "#fff" : Colors.textSecondary}
+                      />
+                      <Text
+                        style={[
+                          styles.privacyChipText,
+                          privacy === opt && styles.privacyChipTextActive,
+                        ]}
+                      >
+                        {opt.charAt(0).toUpperCase() + opt.slice(1)}
+                      </Text>
+                    </Pressable>
+                  ))}
+                </View>
+              </View>
+            )}
+
+            {uploading && (
+              <View style={styles.progressSection}>
+                <View style={styles.progressBarBg}>
+                  <Animated.View
+                    style={[
+                      styles.progressBarFill,
+                      { width: progressWidth },
+                    ]}
+                  />
+                </View>
+                <View style={styles.progressInfo}>
+                  <Text style={styles.progressText}>
+                    Uploading... {Math.round(uploadProgress)}%
+                  </Text>
+                  <Pressable
+                    style={({ pressed }) => [
+                      styles.cancelButton,
+                      pressed && { opacity: 0.7 },
+                    ]}
+                    onPress={cancelUpload}
+                  >
+                    <Feather name="x" size={16} color={Colors.error} />
+                    <Text style={styles.cancelText}>Cancel</Text>
+                  </Pressable>
+                </View>
+              </View>
+            )}
+
+            {uploadError && !uploading && (
+              <View style={styles.errorSection}>
+                <View style={styles.errorBadge}>
+                  <Feather name="alert-circle" size={18} color={Colors.error} />
+                  <Text style={styles.errorText}>{uploadError}</Text>
+                </View>
+                <Pressable
+                  style={({ pressed }) => [
+                    styles.retryButton,
+                    pressed && { opacity: 0.9 },
+                  ]}
+                  onPress={handleUpload}
+                >
+                  <Feather name="refresh-cw" size={18} color="#fff" />
+                  <Text style={styles.retryButtonText}>Retry Upload</Text>
+                </Pressable>
+                <Pressable
+                  style={({ pressed }) => [
+                    styles.newUploadButton,
+                    pressed && { opacity: 0.8 },
+                  ]}
+                  onPress={reset}
+                >
+                  <Feather name="x" size={16} color={Colors.textSecondary} />
+                  <Text style={[styles.newUploadText, { color: Colors.textSecondary }]}>Cancel</Text>
+                </Pressable>
+              </View>
+            )}
+
+            {!shareLink && !uploading && !uploadError && (
               <Pressable
                 style={({ pressed }) => [
                   styles.uploadButton,
                   pressed && { opacity: 0.9, transform: [{ scale: 0.98 }] },
-                  uploading && { opacity: 0.7 },
                 ]}
                 onPress={handleUpload}
-                disabled={uploading}
               >
-                {uploading ? (
-                  <ActivityIndicator color="#fff" size="small" />
-                ) : (
-                  <>
-                    <Feather name="upload" size={18} color="#fff" />
-                    <Text style={styles.uploadButtonText}>Upload & Generate Link</Text>
-                  </>
-                )}
+                <Feather name="upload" size={18} color="#fff" />
+                <Text style={styles.uploadButtonText}>Upload & Generate Link</Text>
               </Pressable>
-            ) : (
+            )}
+
+            {shareLink && (
               <View style={styles.successSection}>
                 <View style={styles.successBadge}>
                   <Feather name="check-circle" size={18} color={Colors.success} />
@@ -197,6 +403,28 @@ export default function UploadScreen() {
                   >
                     {copied ? "Copied!" : "Copy Link"}
                   </Text>
+                </Pressable>
+
+                <Pressable
+                  style={({ pressed }) => [
+                    styles.shareButton,
+                    pressed && { opacity: 0.9 },
+                  ]}
+                  onPress={handleShare}
+                >
+                  <Feather name="share" size={18} color={Colors.primary} />
+                  <Text style={styles.shareButtonText}>Share</Text>
+                </Pressable>
+
+                <Pressable
+                  style={({ pressed }) => [
+                    styles.viewDetailsButton,
+                    pressed && { opacity: 0.9 },
+                  ]}
+                  onPress={handleViewDetails}
+                >
+                  <Feather name="eye" size={18} color={Colors.primary} />
+                  <Text style={styles.viewDetailsText}>View Details</Text>
                 </Pressable>
 
                 <Pressable
@@ -303,6 +531,110 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
+  privacySection: {
+    gap: 8,
+  },
+  privacyLabel: {
+    fontSize: 13,
+    fontFamily: "Inter_600SemiBold",
+    color: Colors.textSecondary,
+    textTransform: "uppercase",
+    letterSpacing: 0.5,
+  },
+  privacyChips: {
+    flexDirection: "row",
+    gap: 10,
+  },
+  privacyChip: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    paddingVertical: 10,
+    borderRadius: 10,
+    backgroundColor: Colors.surfaceAlt,
+    borderWidth: 1.5,
+    borderColor: Colors.border,
+  },
+  privacyChipActive: {
+    backgroundColor: Colors.primary,
+    borderColor: Colors.primary,
+  },
+  privacyChipText: {
+    fontSize: 13,
+    fontFamily: "Inter_600SemiBold",
+    color: Colors.textSecondary,
+  },
+  privacyChipTextActive: {
+    color: "#fff",
+  },
+  progressSection: {
+    gap: 10,
+  },
+  progressBarBg: {
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: Colors.surfaceAlt,
+    overflow: "hidden",
+  },
+  progressBarFill: {
+    height: "100%",
+    borderRadius: 4,
+    backgroundColor: Colors.primary,
+  },
+  progressInfo: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+  progressText: {
+    fontSize: 14,
+    fontFamily: "Inter_600SemiBold",
+    color: Colors.text,
+  },
+  cancelButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    paddingVertical: 6,
+    paddingHorizontal: 12,
+    borderRadius: 8,
+    backgroundColor: Colors.error + "12",
+  },
+  cancelText: {
+    fontSize: 13,
+    fontFamily: "Inter_600SemiBold",
+    color: Colors.error,
+  },
+  errorSection: {
+    gap: 12,
+  },
+  errorBadge: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    alignSelf: "center",
+  },
+  errorText: {
+    fontSize: 15,
+    fontFamily: "Inter_600SemiBold",
+    color: Colors.error,
+  },
+  retryButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 10,
+    backgroundColor: Colors.primary,
+    borderRadius: 14,
+    padding: 17,
+  },
+  retryButtonText: {
+    fontSize: 16,
+    fontFamily: "Inter_600SemiBold",
+    color: "#fff",
+  },
   uploadButton: {
     flexDirection: "row",
     alignItems: "center",
@@ -362,6 +694,38 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontFamily: "Inter_600SemiBold",
     color: "#fff",
+  },
+  shareButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    backgroundColor: Colors.primary + "12",
+    borderRadius: 14,
+    padding: 17,
+    borderWidth: 1.5,
+    borderColor: Colors.primary + "30",
+  },
+  shareButtonText: {
+    fontSize: 16,
+    fontFamily: "Inter_600SemiBold",
+    color: Colors.primary,
+  },
+  viewDetailsButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    backgroundColor: Colors.surfaceAlt,
+    borderRadius: 14,
+    padding: 17,
+    borderWidth: 1.5,
+    borderColor: Colors.border,
+  },
+  viewDetailsText: {
+    fontSize: 16,
+    fontFamily: "Inter_600SemiBold",
+    color: Colors.primary,
   },
   newUploadButton: {
     flexDirection: "row",

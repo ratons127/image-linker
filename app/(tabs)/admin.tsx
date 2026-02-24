@@ -10,12 +10,13 @@ import {
   Modal,
   ScrollView,
   ActivityIndicator,
+  Image,
 } from "react-native";
 import { Feather } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/contexts/AuthContext";
-import { apiRequest } from "@/lib/query-client";
+import { apiRequest, getApiUrl } from "@/lib/query-client";
 import Colors from "@/constants/colors";
 import * as Haptics from "expo-haptics";
 import { useState } from "react";
@@ -28,6 +29,54 @@ interface AdminUser {
   isBlocked: boolean;
   createdAt: string;
   imageCount: number;
+  storageUsed: number;
+  storageLimit: number;
+  uploadLimit: number;
+  planTier: string;
+}
+
+interface AdminStats {
+  totalUsers: number;
+  totalImages: number;
+  totalStorage: number;
+  totalViews: number;
+  blockedUsers: number;
+  adminUsers: number;
+  recentLogs: AuditLog[];
+}
+
+interface AdminImage {
+  id: string;
+  filename: string;
+  originalName: string;
+  mimetype: string;
+  size: number;
+  views: number;
+  userId: string;
+  username: string;
+  createdAt: string;
+  url: string;
+}
+
+interface AuditLog {
+  id: string;
+  action: string;
+  userId?: string;
+  username?: string;
+  ip?: string;
+  details?: string;
+  createdAt: string;
+}
+
+type AdminTab = "Users" | "Content" | "Logs";
+type PlanTier = "free" | "pro" | "enterprise";
+
+function formatBytes(bytes: number): string {
+  if (bytes === 0) return "0 B";
+  const k = 1024;
+  const sizes = ["B", "KB", "MB", "GB", "TB"];
+  const i = Math.floor(Math.log(bytes) / Math.log(k));
+  return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + " " + sizes[i];
 }
 
 export default function AdminScreen() {
@@ -36,17 +85,36 @@ export default function AdminScreen() {
   const queryClient = useQueryClient();
   const webTopInset = Platform.OS === "web" ? 67 : 0;
 
+  const [activeTab, setActiveTab] = useState<AdminTab>("Users");
   const [showAddModal, setShowAddModal] = useState(false);
   const [showEditModal, setShowEditModal] = useState(false);
   const [editingUser, setEditingUser] = useState<AdminUser | null>(null);
   const [formUsername, setFormUsername] = useState("");
   const [formEmail, setFormEmail] = useState("");
   const [formPassword, setFormPassword] = useState("");
+  const [formStorageLimit, setFormStorageLimit] = useState("");
+  const [formUploadLimit, setFormUploadLimit] = useState("");
+  const [formPlanTier, setFormPlanTier] = useState<PlanTier>("free");
   const [formError, setFormError] = useState("");
+
+  const { data: stats } = useQuery<AdminStats>({
+    queryKey: ["/api/admin/stats"],
+    enabled: !!user?.isAdmin,
+  });
 
   const { data: users, isLoading } = useQuery<AdminUser[]>({
     queryKey: ["/api/admin/users"],
     enabled: !!user?.isAdmin,
+  });
+
+  const { data: images, isLoading: imagesLoading } = useQuery<AdminImage[]>({
+    queryKey: ["/api/admin/images"],
+    enabled: !!user?.isAdmin && activeTab === "Content",
+  });
+
+  const { data: auditLogs, isLoading: logsLoading } = useQuery<AuditLog[]>({
+    queryKey: ["/api/admin/audit-logs"],
+    enabled: !!user?.isAdmin && activeTab === "Logs",
   });
 
   const addUserMutation = useMutation({
@@ -56,6 +124,7 @@ export default function AdminScreen() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/admin/users"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/stats"] });
       setShowAddModal(false);
       resetForm();
     },
@@ -63,12 +132,25 @@ export default function AdminScreen() {
   });
 
   const editUserMutation = useMutation({
-    mutationFn: async ({ id, data }: { id: string; data: { username?: string; email?: string } }) => {
+    mutationFn: async ({
+      id,
+      data,
+    }: {
+      id: string;
+      data: {
+        username?: string;
+        email?: string;
+        storageLimit?: number;
+        uploadLimit?: number;
+        planTier?: string;
+      };
+    }) => {
       const res = await apiRequest("PUT", `/api/admin/users/${id}`, data);
       return res.json();
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/admin/users"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/stats"] });
       setShowEditModal(false);
       setEditingUser(null);
       resetForm();
@@ -83,6 +165,7 @@ export default function AdminScreen() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/admin/users"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/stats"] });
     },
     onError: (err: Error) => {
       const msg = err.message.includes(":") ? err.message.split(":").slice(1).join(":").trim() : err.message;
@@ -102,6 +185,7 @@ export default function AdminScreen() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/admin/users"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/stats"] });
     },
     onError: (err: Error) => {
       const msg = err.message.includes(":") ? err.message.split(":").slice(1).join(":").trim() : err.message;
@@ -114,10 +198,28 @@ export default function AdminScreen() {
     },
   });
 
+  const deleteImageMutation = useMutation({
+    mutationFn: async (id: string) => {
+      const res = await apiRequest("DELETE", `/api/admin/images/${id}`);
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/images"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/stats"] });
+    },
+    onError: (err: Error) => {
+      const msg = err.message.includes(":") ? err.message.split(":").slice(1).join(":").trim() : err.message;
+      showAlert("Error", msg || "Failed to delete image");
+    },
+  });
+
   function resetForm() {
     setFormUsername("");
     setFormEmail("");
     setFormPassword("");
+    setFormStorageLimit("");
+    setFormUploadLimit("");
+    setFormPlanTier("free");
     setFormError("");
   }
 
@@ -138,6 +240,9 @@ export default function AdminScreen() {
     setEditingUser(u);
     setFormUsername(u.username);
     setFormEmail(u.email);
+    setFormStorageLimit(String(Math.round(u.storageLimit / (1024 * 1024))));
+    setFormUploadLimit(String(Math.round(u.uploadLimit / (1024 * 1024))));
+    setFormPlanTier((u.planTier || "free") as PlanTier);
     setFormError("");
     setShowEditModal(true);
   }
@@ -187,6 +292,28 @@ export default function AdminScreen() {
     }
   }
 
+  function handleDeleteImage(img: AdminImage) {
+    const doDelete = () => {
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
+      deleteImageMutation.mutate(img.id);
+    };
+
+    if (Platform.OS === "web") {
+      if (window.confirm(`Delete image "${img.originalName || img.filename}"?`)) {
+        doDelete();
+      }
+    } else {
+      Alert.alert(
+        "Delete Image",
+        `Delete "${img.originalName || img.filename}"?`,
+        [
+          { text: "Cancel", style: "cancel" },
+          { text: "Delete", style: "destructive", onPress: doDelete },
+        ]
+      );
+    }
+  }
+
   function submitAdd() {
     setFormError("");
     if (!formUsername.trim() || !formEmail.trim() || !formPassword.trim()) {
@@ -211,11 +338,27 @@ export default function AdminScreen() {
       return;
     }
     if (!editingUser) return;
+
+    const storageLimitMB = parseInt(formStorageLimit, 10);
+    const uploadLimitMB = parseInt(formUploadLimit, 10);
+
+    if (isNaN(storageLimitMB) || storageLimitMB <= 0) {
+      setFormError("Storage limit must be a positive number");
+      return;
+    }
+    if (isNaN(uploadLimitMB) || uploadLimitMB <= 0) {
+      setFormError("Upload limit must be a positive number");
+      return;
+    }
+
     editUserMutation.mutate({
       id: editingUser.id,
       data: {
         username: formUsername.trim(),
         email: formEmail.trim(),
+        storageLimit: storageLimitMB * 1024 * 1024,
+        uploadLimit: uploadLimitMB * 1024 * 1024,
+        planTier: formPlanTier,
       },
     });
   }
@@ -229,6 +372,16 @@ export default function AdminScreen() {
     );
   }
 
+  const planColors: Record<string, string> = {
+    free: Colors.textSecondary,
+    pro: "#8B5CF6",
+    enterprise: "#F59E0B",
+  };
+
+  function getPlanColor(tier: string): string {
+    return planColors[tier] || Colors.textSecondary;
+  }
+
   function renderUserCard({ item: u }: { item: AdminUser }) {
     const isSelf = u.id === user?.id;
     const initial = u.username.charAt(0).toUpperCase();
@@ -237,6 +390,8 @@ export default function AdminScreen() {
       day: "numeric",
       year: "numeric",
     });
+    const storagePercent = u.storageLimit > 0 ? Math.min((u.storageUsed / u.storageLimit) * 100, 100) : 0;
+    const tierLabel = (u.planTier || "free").charAt(0).toUpperCase() + (u.planTier || "free").slice(1);
 
     return (
       <View style={[styles.userCard, u.isBlocked && styles.userCardBlocked]} testID={`user-card-${u.username}`}>
@@ -259,6 +414,9 @@ export default function AdminScreen() {
                   <Text style={styles.blockedBadgeText}>Blocked</Text>
                 </View>
               )}
+              <View style={[styles.planBadge, { backgroundColor: getPlanColor(u.planTier || "free") + "20" }]}>
+                <Text style={[styles.planBadgeText, { color: getPlanColor(u.planTier || "free") }]}>{tierLabel}</Text>
+              </View>
             </View>
             <Text style={styles.userEmail} numberOfLines={1}>{u.email}</Text>
             <View style={styles.userMeta}>
@@ -267,6 +425,26 @@ export default function AdminScreen() {
               <Text style={styles.userMetaDot}>·</Text>
               <Text style={styles.userMetaText}>{dateStr}</Text>
             </View>
+          </View>
+        </View>
+
+        <View style={styles.storageRow}>
+          <View style={styles.storageInfo}>
+            <Feather name="hard-drive" size={12} color={Colors.textTertiary} />
+            <Text style={styles.storageText}>
+              {formatBytes(u.storageUsed)} / {formatBytes(u.storageLimit)}
+            </Text>
+          </View>
+          <View style={styles.storageBarBg}>
+            <View
+              style={[
+                styles.storageBarFill,
+                {
+                  width: `${storagePercent}%` as any,
+                  backgroundColor: storagePercent > 90 ? Colors.error : storagePercent > 70 ? "#F59E0B" : Colors.primary,
+                },
+              ]}
+            />
           </View>
         </View>
 
@@ -318,55 +496,231 @@ export default function AdminScreen() {
     );
   }
 
+  function renderImageCard({ item: img }: { item: AdminImage }) {
+    const baseUrl = getApiUrl();
+    const imageUrl = img.url?.startsWith("http") ? img.url : `${baseUrl}${img.url?.startsWith("/") ? img.url.slice(1) : img.url}`;
+    const dateStr = new Date(img.createdAt).toLocaleDateString("en-US", {
+      month: "short",
+      day: "numeric",
+      year: "numeric",
+    });
+
+    return (
+      <View style={styles.imageCard}>
+        <Image source={{ uri: imageUrl }} style={styles.imageThumbnail} resizeMode="cover" />
+        <View style={styles.imageInfo}>
+          <Text style={styles.imageTitle} numberOfLines={1}>{img.originalName || img.filename}</Text>
+          <Text style={styles.imageSubtext}>by {img.username || "Unknown"}</Text>
+          <View style={styles.imageMetaRow}>
+            <View style={styles.imageStat}>
+              <Feather name="eye" size={11} color={Colors.textTertiary} />
+              <Text style={styles.imageStatText}>{img.views ?? 0}</Text>
+            </View>
+            <View style={styles.imageStat}>
+              <Feather name="hard-drive" size={11} color={Colors.textTertiary} />
+              <Text style={styles.imageStatText}>{formatBytes(img.size || 0)}</Text>
+            </View>
+            <Text style={styles.imageStatText}>{dateStr}</Text>
+          </View>
+        </View>
+        <Pressable
+          style={({ pressed }) => [styles.imageDeleteBtn, pressed && { opacity: 0.7 }]}
+          onPress={() => handleDeleteImage(img)}
+        >
+          <Feather name="trash-2" size={16} color={Colors.error} />
+        </Pressable>
+      </View>
+    );
+  }
+
+  function renderLogItem({ item: log }: { item: AuditLog }) {
+    const dateStr = new Date(log.createdAt).toLocaleDateString("en-US", {
+      month: "short",
+      day: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+
+    const actionIcons: Record<string, string> = {
+      login: "log-in",
+      logout: "log-out",
+      register: "user-plus",
+      upload: "upload",
+      delete: "trash-2",
+      block: "lock",
+      unblock: "unlock",
+      edit: "edit-2",
+    };
+
+    const actionKey = Object.keys(actionIcons).find((k) => log.action.toLowerCase().includes(k));
+    const iconName = actionKey ? actionIcons[actionKey] : "activity";
+
+    return (
+      <View style={styles.logItem}>
+        <View style={styles.logIconWrap}>
+          <Feather name={iconName as any} size={14} color={Colors.primary} />
+        </View>
+        <View style={styles.logContent}>
+          <Text style={styles.logAction}>{log.action}</Text>
+          <View style={styles.logMetaRow}>
+            {log.username ? (
+              <>
+                <Feather name="user" size={11} color={Colors.textTertiary} />
+                <Text style={styles.logMetaText}>{log.username}</Text>
+              </>
+            ) : null}
+            {log.ip ? (
+              <>
+                <Feather name="globe" size={11} color={Colors.textTertiary} />
+                <Text style={styles.logMetaText}>{log.ip}</Text>
+              </>
+            ) : null}
+          </View>
+          {log.details ? <Text style={styles.logDetails} numberOfLines={2}>{log.details}</Text> : null}
+        </View>
+        <Text style={styles.logTime}>{dateStr}</Text>
+      </View>
+    );
+  }
+
+  const tabs: AdminTab[] = ["Users", "Content", "Logs"];
+
   return (
     <View style={styles.container}>
       <View style={[styles.header, { paddingTop: insets.top + webTopInset + 12 }]}>
         <Text style={styles.headerTitle}>Admin Panel</Text>
-        <Pressable
-          style={({ pressed }) => [styles.addButton, pressed && { opacity: 0.8, transform: [{ scale: 0.95 }] }]}
-          onPress={handleAdd}
-          testID="add-user-button"
-        >
-          <Feather name="user-plus" size={18} color="#fff" />
-          <Text style={styles.addButtonText}>Add User</Text>
-        </Pressable>
+        {activeTab === "Users" && (
+          <Pressable
+            style={({ pressed }) => [styles.addButton, pressed && { opacity: 0.8, transform: [{ scale: 0.95 }] }]}
+            onPress={handleAdd}
+            testID="add-user-button"
+          >
+            <Feather name="user-plus" size={18} color="#fff" />
+            <Text style={styles.addButtonText}>Add User</Text>
+          </Pressable>
+        )}
       </View>
 
-      <View style={styles.statsBar}>
-        <View style={styles.statItem}>
-          <Text style={styles.statNum}>{users?.length ?? 0}</Text>
-          <Text style={styles.statLbl}>Total</Text>
-        </View>
-        <View style={styles.statDivider} />
-        <View style={styles.statItem}>
-          <Text style={styles.statNum}>{users?.filter((u) => u.isAdmin).length ?? 0}</Text>
-          <Text style={styles.statLbl}>Admins</Text>
-        </View>
-        <View style={styles.statDivider} />
-        <View style={styles.statItem}>
-          <Text style={[styles.statNum, { color: Colors.error }]}>{users?.filter((u) => u.isBlocked).length ?? 0}</Text>
-          <Text style={styles.statLbl}>Blocked</Text>
+      <View style={styles.statsDashboard}>
+        <View style={styles.statsGrid}>
+          <View style={styles.dashStatCard}>
+            <View style={[styles.dashStatIcon, { backgroundColor: Colors.primary + "15" }]}>
+              <Feather name="users" size={18} color={Colors.primary} />
+            </View>
+            <Text style={styles.dashStatNum}>{stats?.totalUsers ?? users?.length ?? 0}</Text>
+            <Text style={styles.dashStatLbl}>Users</Text>
+          </View>
+          <View style={styles.dashStatCard}>
+            <View style={[styles.dashStatIcon, { backgroundColor: "#8B5CF6" + "15" }]}>
+              <Feather name="image" size={18} color="#8B5CF6" />
+            </View>
+            <Text style={styles.dashStatNum}>{stats?.totalImages ?? 0}</Text>
+            <Text style={styles.dashStatLbl}>Files</Text>
+          </View>
+          <View style={styles.dashStatCard}>
+            <View style={[styles.dashStatIcon, { backgroundColor: "#F59E0B" + "15" }]}>
+              <Feather name="hard-drive" size={18} color="#F59E0B" />
+            </View>
+            <Text style={styles.dashStatNum}>{formatBytes(stats?.totalStorage ?? 0)}</Text>
+            <Text style={styles.dashStatLbl}>Storage</Text>
+          </View>
+          <View style={styles.dashStatCard}>
+            <View style={[styles.dashStatIcon, { backgroundColor: Colors.success + "15" }]}>
+              <Feather name="eye" size={18} color={Colors.success} />
+            </View>
+            <Text style={styles.dashStatNum}>{stats?.totalViews ?? 0}</Text>
+            <Text style={styles.dashStatLbl}>Views</Text>
+          </View>
         </View>
       </View>
 
-      {isLoading ? (
-        <View style={styles.centered}>
-          <ActivityIndicator size="large" color={Colors.primary} />
-        </View>
-      ) : !users || users.length === 0 ? (
-        <View style={styles.centered}>
-          <Feather name="users" size={48} color={Colors.textTertiary} />
-          <Text style={styles.emptyText}>No users found</Text>
-        </View>
-      ) : (
-        <FlatList
-          data={users}
-          keyExtractor={(item) => item.id}
-          renderItem={renderUserCard}
-          contentContainerStyle={[styles.listContent, { paddingBottom: insets.bottom + 100 }]}
-          scrollEnabled={!!users && users.length > 0}
-          showsVerticalScrollIndicator={false}
-        />
+      <View style={styles.tabBar}>
+        {tabs.map((tab) => (
+          <Pressable
+            key={tab}
+            style={[styles.tabItem, activeTab === tab && styles.tabItemActive]}
+            onPress={() => setActiveTab(tab)}
+          >
+            <Feather
+              name={tab === "Users" ? "users" : tab === "Content" ? "grid" : "file-text"}
+              size={16}
+              color={activeTab === tab ? Colors.primary : Colors.textTertiary}
+            />
+            <Text style={[styles.tabText, activeTab === tab && styles.tabTextActive]}>{tab}</Text>
+          </Pressable>
+        ))}
+      </View>
+
+      {activeTab === "Users" && (
+        <>
+          {isLoading ? (
+            <View style={styles.centered}>
+              <ActivityIndicator size="large" color={Colors.primary} />
+            </View>
+          ) : !users || users.length === 0 ? (
+            <View style={styles.centered}>
+              <Feather name="users" size={48} color={Colors.textTertiary} />
+              <Text style={styles.emptyText}>No users found</Text>
+            </View>
+          ) : (
+            <FlatList
+              data={users}
+              keyExtractor={(item) => item.id}
+              renderItem={renderUserCard}
+              contentContainerStyle={[styles.listContent, { paddingBottom: insets.bottom + 100 }]}
+              scrollEnabled={!!users && users.length > 0}
+              showsVerticalScrollIndicator={false}
+            />
+          )}
+        </>
+      )}
+
+      {activeTab === "Content" && (
+        <>
+          {imagesLoading ? (
+            <View style={styles.centered}>
+              <ActivityIndicator size="large" color={Colors.primary} />
+            </View>
+          ) : !images || images.length === 0 ? (
+            <View style={styles.centered}>
+              <Feather name="image" size={48} color={Colors.textTertiary} />
+              <Text style={styles.emptyText}>No images found</Text>
+            </View>
+          ) : (
+            <FlatList
+              data={images}
+              keyExtractor={(item) => item.id}
+              renderItem={renderImageCard}
+              contentContainerStyle={[styles.listContent, { paddingBottom: insets.bottom + 100 }]}
+              scrollEnabled={!!images && images.length > 0}
+              showsVerticalScrollIndicator={false}
+            />
+          )}
+        </>
+      )}
+
+      {activeTab === "Logs" && (
+        <>
+          {logsLoading ? (
+            <View style={styles.centered}>
+              <ActivityIndicator size="large" color={Colors.primary} />
+            </View>
+          ) : !auditLogs || auditLogs.length === 0 ? (
+            <View style={styles.centered}>
+              <Feather name="file-text" size={48} color={Colors.textTertiary} />
+              <Text style={styles.emptyText}>No audit logs found</Text>
+            </View>
+          ) : (
+            <FlatList
+              data={auditLogs}
+              keyExtractor={(item) => item.id}
+              renderItem={renderLogItem}
+              contentContainerStyle={[styles.listContent, { paddingBottom: insets.bottom + 100 }]}
+              scrollEnabled={!!auditLogs && auditLogs.length > 0}
+              showsVerticalScrollIndicator={false}
+            />
+          )}
+        </>
       )}
 
       <Modal visible={showAddModal} transparent animationType="fade" onRequestClose={() => setShowAddModal(false)}>
@@ -444,59 +798,116 @@ export default function AdminScreen() {
       <Modal visible={showEditModal} transparent animationType="fade" onRequestClose={() => setShowEditModal(false)}>
         <Pressable style={styles.modalOverlay} onPress={() => setShowEditModal(false)}>
           <Pressable style={styles.modalContent} onPress={() => {}}>
-            <Text style={styles.modalTitle}>Edit User</Text>
+            <ScrollView showsVerticalScrollIndicator={false}>
+              <Text style={styles.modalTitle}>Edit User</Text>
 
-            {!!formError && (
-              <View style={styles.errorBox}>
-                <Text style={styles.errorText}>{formError}</Text>
+              {!!formError && (
+                <View style={styles.errorBox}>
+                  <Text style={styles.errorText}>{formError}</Text>
+                </View>
+              )}
+
+              <View style={styles.inputGroup}>
+                <Text style={styles.inputLabel}>Username</Text>
+                <TextInput
+                  style={styles.input}
+                  value={formUsername}
+                  onChangeText={setFormUsername}
+                  placeholder="Enter username"
+                  placeholderTextColor={Colors.textTertiary}
+                  autoCapitalize="none"
+                  testID="edit-username-input"
+                />
               </View>
-            )}
+              <View style={styles.inputGroup}>
+                <Text style={styles.inputLabel}>Email</Text>
+                <TextInput
+                  style={styles.input}
+                  value={formEmail}
+                  onChangeText={setFormEmail}
+                  placeholder="Enter email"
+                  placeholderTextColor={Colors.textTertiary}
+                  autoCapitalize="none"
+                  keyboardType="email-address"
+                  testID="edit-email-input"
+                />
+              </View>
 
-            <View style={styles.inputGroup}>
-              <Text style={styles.inputLabel}>Username</Text>
-              <TextInput
-                style={styles.input}
-                value={formUsername}
-                onChangeText={setFormUsername}
-                placeholder="Enter username"
-                placeholderTextColor={Colors.textTertiary}
-                autoCapitalize="none"
-                testID="edit-username-input"
-              />
-            </View>
-            <View style={styles.inputGroup}>
-              <Text style={styles.inputLabel}>Email</Text>
-              <TextInput
-                style={styles.input}
-                value={formEmail}
-                onChangeText={setFormEmail}
-                placeholder="Enter email"
-                placeholderTextColor={Colors.textTertiary}
-                autoCapitalize="none"
-                keyboardType="email-address"
-                testID="edit-email-input"
-              />
-            </View>
+              <View style={styles.editSectionHeader}>
+                <Feather name="settings" size={14} color={Colors.textSecondary} />
+                <Text style={styles.editSectionTitle}>Limits & Plan</Text>
+              </View>
 
-            <View style={styles.modalActions}>
-              <Pressable
-                style={({ pressed }) => [styles.modalBtn, styles.cancelBtn, pressed && { opacity: 0.7 }]}
-                onPress={() => setShowEditModal(false)}
-              >
-                <Text style={styles.cancelBtnText}>Cancel</Text>
-              </Pressable>
-              <Pressable
-                style={({ pressed }) => [styles.modalBtn, styles.saveBtn, pressed && { opacity: 0.8 }]}
-                onPress={submitEdit}
-                testID="submit-edit-user"
-              >
-                {editUserMutation.isPending ? (
-                  <ActivityIndicator size="small" color="#fff" />
-                ) : (
-                  <Text style={styles.saveBtnText}>Save Changes</Text>
-                )}
-              </Pressable>
-            </View>
+              <View style={styles.inputGroup}>
+                <Text style={styles.inputLabel}>Storage Limit (MB)</Text>
+                <TextInput
+                  style={styles.input}
+                  value={formStorageLimit}
+                  onChangeText={setFormStorageLimit}
+                  placeholder="e.g. 500"
+                  placeholderTextColor={Colors.textTertiary}
+                  keyboardType="numeric"
+                  testID="edit-storage-limit-input"
+                />
+              </View>
+              <View style={styles.inputGroup}>
+                <Text style={styles.inputLabel}>Upload Limit (MB)</Text>
+                <TextInput
+                  style={styles.input}
+                  value={formUploadLimit}
+                  onChangeText={setFormUploadLimit}
+                  placeholder="e.g. 10"
+                  placeholderTextColor={Colors.textTertiary}
+                  keyboardType="numeric"
+                  testID="edit-upload-limit-input"
+                />
+              </View>
+              <View style={styles.inputGroup}>
+                <Text style={styles.inputLabel}>Plan Tier</Text>
+                <View style={styles.tierPicker}>
+                  {(["free", "pro", "enterprise"] as PlanTier[]).map((tier) => (
+                    <Pressable
+                      key={tier}
+                      style={[
+                        styles.tierOption,
+                        formPlanTier === tier && styles.tierOptionActive,
+                        formPlanTier === tier && { borderColor: getPlanColor(tier) },
+                      ]}
+                      onPress={() => setFormPlanTier(tier)}
+                    >
+                      <Text
+                        style={[
+                          styles.tierOptionText,
+                          formPlanTier === tier && { color: getPlanColor(tier), fontFamily: "Inter_600SemiBold" },
+                        ]}
+                      >
+                        {tier.charAt(0).toUpperCase() + tier.slice(1)}
+                      </Text>
+                    </Pressable>
+                  ))}
+                </View>
+              </View>
+
+              <View style={styles.modalActions}>
+                <Pressable
+                  style={({ pressed }) => [styles.modalBtn, styles.cancelBtn, pressed && { opacity: 0.7 }]}
+                  onPress={() => setShowEditModal(false)}
+                >
+                  <Text style={styles.cancelBtnText}>Cancel</Text>
+                </Pressable>
+                <Pressable
+                  style={({ pressed }) => [styles.modalBtn, styles.saveBtn, pressed && { opacity: 0.8 }]}
+                  onPress={submitEdit}
+                  testID="submit-edit-user"
+                >
+                  {editUserMutation.isPending ? (
+                    <ActivityIndicator size="small" color="#fff" />
+                  ) : (
+                    <Text style={styles.saveBtnText}>Save Changes</Text>
+                  )}
+                </Pressable>
+              </View>
+            </ScrollView>
           </Pressable>
         </Pressable>
       </Modal>
@@ -538,37 +949,74 @@ const styles = StyleSheet.create({
     fontFamily: "Inter_600SemiBold",
     color: "#fff",
   },
-  statsBar: {
+  statsDashboard: {
+    paddingHorizontal: 16,
+    paddingTop: 16,
+    paddingBottom: 8,
+  },
+  statsGrid: {
     flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
+    gap: 10,
+  },
+  dashStatCard: {
+    flex: 1,
     backgroundColor: Colors.surface,
-    marginHorizontal: 16,
-    marginTop: 16,
     borderRadius: 14,
-    padding: 16,
+    padding: 12,
+    alignItems: "center",
     borderWidth: 1,
     borderColor: Colors.borderLight,
   },
-  statItem: {
-    flex: 1,
+  dashStatIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
     alignItems: "center",
+    justifyContent: "center",
+    marginBottom: 8,
   },
-  statNum: {
-    fontSize: 22,
+  dashStatNum: {
+    fontSize: 16,
     fontFamily: "Inter_700Bold",
     color: Colors.text,
   },
-  statLbl: {
-    fontSize: 12,
+  dashStatLbl: {
+    fontSize: 11,
     fontFamily: "Inter_500Medium",
     color: Colors.textSecondary,
     marginTop: 2,
   },
-  statDivider: {
-    width: 1,
-    height: 30,
-    backgroundColor: Colors.border,
+  tabBar: {
+    flexDirection: "row",
+    marginHorizontal: 16,
+    marginTop: 8,
+    marginBottom: 4,
+    backgroundColor: Colors.surface,
+    borderRadius: 12,
+    padding: 4,
+    borderWidth: 1,
+    borderColor: Colors.borderLight,
+  },
+  tabItem: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    paddingVertical: 10,
+    borderRadius: 10,
+  },
+  tabItemActive: {
+    backgroundColor: Colors.primary + "12",
+  },
+  tabText: {
+    fontSize: 13,
+    fontFamily: "Inter_500Medium",
+    color: Colors.textTertiary,
+  },
+  tabTextActive: {
+    color: Colors.primary,
+    fontFamily: "Inter_600SemiBold",
   },
   centered: {
     flex: 1,
@@ -659,6 +1107,15 @@ const styles = StyleSheet.create({
     fontFamily: "Inter_600SemiBold",
     color: Colors.error,
   },
+  planBadge: {
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 6,
+  },
+  planBadgeText: {
+    fontSize: 11,
+    fontFamily: "Inter_600SemiBold",
+  },
   userEmail: {
     fontSize: 13,
     fontFamily: "Inter_400Regular",
@@ -679,6 +1136,33 @@ const styles = StyleSheet.create({
   userMetaDot: {
     fontSize: 12,
     color: Colors.textTertiary,
+  },
+  storageRow: {
+    marginTop: 12,
+    paddingTop: 10,
+    borderTopWidth: 1,
+    borderTopColor: Colors.borderLight,
+  },
+  storageInfo: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    marginBottom: 6,
+  },
+  storageText: {
+    fontSize: 12,
+    fontFamily: "Inter_400Regular",
+    color: Colors.textSecondary,
+  },
+  storageBarBg: {
+    height: 6,
+    backgroundColor: Colors.borderLight,
+    borderRadius: 3,
+    overflow: "hidden",
+  },
+  storageBarFill: {
+    height: 6,
+    borderRadius: 3,
   },
   userActions: {
     flexDirection: "row",
@@ -716,17 +1200,116 @@ const styles = StyleSheet.create({
   selfIndicator: {
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "center",
     gap: 4,
-    marginTop: 10,
-    paddingTop: 10,
+    marginTop: 12,
+    paddingTop: 12,
     borderTopWidth: 1,
     borderTopColor: Colors.borderLight,
+    justifyContent: "center",
   },
   selfText: {
-    fontSize: 12,
+    fontSize: 13,
     fontFamily: "Inter_500Medium",
     color: Colors.textTertiary,
+  },
+  imageCard: {
+    flexDirection: "row",
+    backgroundColor: Colors.surface,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: Colors.borderLight,
+    overflow: "hidden",
+    alignItems: "center",
+  },
+  imageThumbnail: {
+    width: 72,
+    height: 72,
+    backgroundColor: Colors.borderLight,
+  },
+  imageInfo: {
+    flex: 1,
+    padding: 12,
+  },
+  imageTitle: {
+    fontSize: 14,
+    fontFamily: "Inter_600SemiBold",
+    color: Colors.text,
+  },
+  imageSubtext: {
+    fontSize: 12,
+    fontFamily: "Inter_400Regular",
+    color: Colors.textSecondary,
+    marginTop: 2,
+  },
+  imageMetaRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    marginTop: 4,
+  },
+  imageStat: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 3,
+  },
+  imageStatText: {
+    fontSize: 11,
+    fontFamily: "Inter_400Regular",
+    color: Colors.textTertiary,
+  },
+  imageDeleteBtn: {
+    padding: 14,
+  },
+  logItem: {
+    flexDirection: "row",
+    backgroundColor: Colors.surface,
+    borderRadius: 12,
+    padding: 14,
+    borderWidth: 1,
+    borderColor: Colors.borderLight,
+    alignItems: "flex-start",
+    gap: 12,
+  },
+  logIconWrap: {
+    width: 32,
+    height: 32,
+    borderRadius: 8,
+    backgroundColor: Colors.primary + "12",
+    alignItems: "center",
+    justifyContent: "center",
+    marginTop: 2,
+  },
+  logContent: {
+    flex: 1,
+  },
+  logAction: {
+    fontSize: 14,
+    fontFamily: "Inter_600SemiBold",
+    color: Colors.text,
+  },
+  logMetaRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    marginTop: 4,
+  },
+  logMetaText: {
+    fontSize: 12,
+    fontFamily: "Inter_400Regular",
+    color: Colors.textTertiary,
+    marginRight: 6,
+  },
+  logDetails: {
+    fontSize: 12,
+    fontFamily: "Inter_400Regular",
+    color: Colors.textSecondary,
+    marginTop: 4,
+  },
+  logTime: {
+    fontSize: 11,
+    fontFamily: "Inter_400Regular",
+    color: Colors.textTertiary,
+    marginTop: 2,
   },
   modalOverlay: {
     flex: 1,
@@ -741,6 +1324,7 @@ const styles = StyleSheet.create({
     padding: 24,
     width: "100%",
     maxWidth: 400,
+    maxHeight: "80%",
   },
   modalTitle: {
     fontSize: 22,
@@ -753,8 +1337,6 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     padding: 12,
     marginBottom: 16,
-    borderWidth: 1,
-    borderColor: Colors.error + "20",
   },
   errorText: {
     fontSize: 13,
@@ -771,29 +1353,66 @@ const styles = StyleSheet.create({
     marginBottom: 6,
   },
   input: {
-    backgroundColor: Colors.surfaceAlt,
+    backgroundColor: Colors.background,
     borderRadius: 12,
-    padding: 14,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
     fontSize: 15,
     fontFamily: "Inter_400Regular",
     color: Colors.text,
     borderWidth: 1,
     borderColor: Colors.border,
   },
+  editSectionHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    marginBottom: 14,
+    marginTop: 4,
+    paddingTop: 14,
+    borderTopWidth: 1,
+    borderTopColor: Colors.borderLight,
+  },
+  editSectionTitle: {
+    fontSize: 14,
+    fontFamily: "Inter_600SemiBold",
+    color: Colors.textSecondary,
+  },
+  tierPicker: {
+    flexDirection: "row",
+    gap: 8,
+  },
+  tierOption: {
+    flex: 1,
+    alignItems: "center",
+    paddingVertical: 10,
+    borderRadius: 10,
+    borderWidth: 1.5,
+    borderColor: Colors.border,
+    backgroundColor: Colors.background,
+  },
+  tierOptionActive: {
+    backgroundColor: Colors.surface,
+  },
+  tierOptionText: {
+    fontSize: 13,
+    fontFamily: "Inter_500Medium",
+    color: Colors.textSecondary,
+  },
   modalActions: {
     flexDirection: "row",
-    gap: 12,
-    marginTop: 4,
+    gap: 10,
+    marginTop: 8,
   },
   modalBtn: {
     flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
     paddingVertical: 14,
     borderRadius: 12,
+    alignItems: "center",
+    justifyContent: "center",
   },
   cancelBtn: {
-    backgroundColor: Colors.surfaceAlt,
+    backgroundColor: Colors.background,
     borderWidth: 1,
     borderColor: Colors.border,
   },
