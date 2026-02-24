@@ -53,8 +53,8 @@ nano .env.production
 Minimum required values:
 
 - `NODE_ENV=production`
-- `EXPO_PUBLIC_DOMAIN=your-domain.com`
-- `ALLOWED_ORIGINS=https://your-domain.com`
+- `EXPO_PUBLIC_DOMAIN=imagelink.qtiqo.com`
+- `ALLOWED_ORIGINS=https://imagelink.qtiqo.com`
 - `TRUST_PROXY=true`
 - `DATABASE_URL=...`
 - `SESSION_SECRET=<long random string>`
@@ -93,7 +93,7 @@ sudo systemctl status image-linker
 
 ## 8) Configure Nginx reverse proxy
 
-Edit the domain in `deploy/nginx-image-linker.conf` (`server_name app.example.com;`) and install it:
+The included `deploy/nginx-image-linker.conf` already uses `imagelink.qtiqo.com`. Install it:
 
 ```bash
 sudo cp deploy/nginx-image-linker.conf /etc/nginx/sites-available/image-linker
@@ -105,14 +105,14 @@ sudo systemctl reload nginx
 ## 9) Enable HTTPS (required for secure cookies and Play release backend)
 
 ```bash
-sudo certbot --nginx -d your-domain.com
+sudo certbot --nginx -d imagelink.qtiqo.com
 ```
 
 After HTTPS is live, verify:
 
-- app loads at `https://your-domain.com`
-- API works at `https://your-domain.com/api/...`
-- uploads are served from `https://your-domain.com/uploads/...`
+- app loads at `https://imagelink.qtiqo.com`
+- API works at `https://imagelink.qtiqo.com/api/...`
+- uploads are served from `https://imagelink.qtiqo.com/uploads/...`
 
 ## 10) Persistent uploads and backups
 
@@ -178,4 +178,3 @@ Promote internal -> closed/open -> production after validation.
 - monitor DB size
 - renew domain/SSL (certbot usually auto-renews)
 - apply security updates on the VM
-
